@@ -18,6 +18,7 @@ import {
   getSkierReservations,
   RentalCategory,
   RentalItem,
+  reservationItem,
   ReservationResult,
 } from '../../api/rentals';
 import { Resort, searchResorts } from '../../api/resorts';
@@ -69,10 +70,9 @@ export default function LloguerScreen() {
       setReservations(all.filter((r) => r.reservation.status === 'confirmed'));
       setReservationsNote(null);
     } catch (e) {
-      // La ruta encara no existeix al backend (veure docs/suposicions-api.md)
       setReservationsNote(
         e instanceof ApiError && e.status === 404
-          ? 'La llista de reserves encara no està disponible al servidor.'
+          ? 'La llista de reserves no està disponible al servidor.'
           : 'No s’han pogut carregar les teves reserves.'
       );
     }
@@ -190,9 +190,7 @@ export default function LloguerScreen() {
           reservations.map((r) => (
             <View key={r.reservation._id} style={styles.reservation}>
               <View style={styles.reservationInfo}>
-                <Text style={styles.reservationTitle}>
-                  {r.item ? itemTitle(r.item) : categoryLabels[r.category]}
-                </Text>
+                <Text style={styles.reservationTitle}>{itemTitle(reservationItem(r))}</Text>
                 <Text style={styles.note}>
                   {formatDay(r.reservation.startDate)} → {formatDay(r.reservation.endDate)}
                 </Text>

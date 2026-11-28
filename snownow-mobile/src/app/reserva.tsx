@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { createReservation, RentalCategory, ReservationResult } from '../api/rentals';
+import { createReservation, RentalCategory, reservationItem, ReservationResult } from '../api/rentals';
 import { categoryLabels, categoryOrder, itemDetail, itemTitle, measurementInfo } from '../components/rentalLabels';
 import { currentSkier } from '../session';
 import { Palette, useTheme } from '../theme';
@@ -60,13 +60,14 @@ export default function ReservaScreen() {
   };
 
   if (result) {
-    const detail = result.item ? itemDetail(result.item) : undefined;
+    const item = reservationItem(result);
+    const detail = itemDetail(item);
     return (
       <View style={[styles.container, styles.done]}>
         <Ionicons name="checkmark-circle" size={56} color={colors.primary} />
         <Text style={styles.doneTitle}>Reserva confirmada</Text>
         <Text style={styles.doneText}>
-          {result.item ? `T'hem assignat: ${itemTitle(result.item)}` : `T'hem assignat material de ${categoryLabels[result.category].toLowerCase()}`}
+          T'hem assignat: {itemTitle(item)}
           {detail ? ` · ${detail}` : ''}
         </Text>
         <Text style={styles.doneText}>

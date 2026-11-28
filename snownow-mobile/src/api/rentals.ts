@@ -1,7 +1,7 @@
 import { apiDelete, apiGet, apiPost, toQuery } from './client';
 
 // Mòdul 4: Lloguer de material (snownow-backend/src/routes/rentalRoutes.ts)
-// Els camps i rutes marcats com a SUPOSAT estan descrits a snownow-mobile/docs/suposicions-api.md
+// Format comprovat amb el backend de la PR #6 de l'equip
 
 export type RentalCategory = 'skis' | 'snowboard' | 'boots' | 'helmet';
 
@@ -20,11 +20,11 @@ export interface RentalItem {
   category: RentalCategory;
   fit: { min: number; max: number }; // rang de la mida de measurementFields
   attributes: {
-    brand?: string; // SUPOSAT: totes les peces
-    model?: string; // SUPOSAT: totes les peces
-    lengthCm?: number; // SUPOSAT: esquís i snowboard
-    sizeEU?: number; // SUPOSAT: botes
-    size?: string; // SUPOSAT: casc ("S", "M", "L")
+    brand?: string; // totes les peces
+    model?: string; // totes les peces
+    lengthCm?: number; // esquís i snowboard
+    sizeEU?: number; // botes
+    size?: string; // casc ("S", "M", "L")
     [key: string]: unknown;
   };
 }
@@ -39,12 +39,28 @@ export interface Reservation {
   createdAt: string;
 }
 
+// Resposta de reservar, anul·lar i llistar reserves: la peça assignada ve "plana"
+// (itemId, name, fit, attributes) al costat de la reserva
 export interface ReservationResult {
   itemId: string;
   resortId: string;
   category: RentalCategory;
+  name: string;
+  fit: RentalItem['fit'];
+  attributes: RentalItem['attributes'];
   reservation: Reservation;
-  item?: RentalItem; // SUPOSAT: la peça assignada sencera
+}
+
+// La peça assignada en el mateix format que el catàleg, per reutilitzar les etiquetes
+export function reservationItem(result: ReservationResult): RentalItem {
+  return {
+    _id: result.itemId,
+    resortId: result.resortId,
+    name: result.name,
+    category: result.category,
+    fit: result.fit,
+    attributes: result.attributes,
+  };
 }
 
 export interface NewReservation {
@@ -72,7 +88,9 @@ export function cancelReservation(reservationId: string) {
   return apiDelete<ReservationResult>(`/api/rentals/reservations/${encodeURIComponent(reservationId)}`);
 }
 
-// SUPOSAT: GET /api/rentals/reservations/skier/:skierId
+// Totes les reserves de l'esquiador (també les anul·lades), de la més nova a la més antiga
 export function getSkierReservations(skierId: string) {
-  return apiGet<ReservationResult[]>(`/api/rentals/reservations/skier/${encodeURIComponent(skierId)}`);
+  return apiGet<ReservationResult[]>(
+    `/api/rentals/reservations/${encodeURIComponent(skierId)}${toQuery({ limit: 100 })}`
+  );
 }
