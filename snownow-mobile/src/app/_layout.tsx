@@ -20,6 +20,8 @@ function RootStack() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        {/* Formulari de reserva de lloguer: puja des de baix per sobre de les pestanyes */}
+        <Stack.Screen name="reserva" options={{ presentation: 'modal', title: 'Reserva material' }} />
       </Stack>
     </>
   );

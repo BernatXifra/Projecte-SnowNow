@@ -13,17 +13,30 @@ export interface Page<T> {
   pages: number;
 }
 
-async function request<T>(path: string) {
+// Error amb el codi HTTP, per poder distingir p. ex. un 404 (ruta que encara no existeix)
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit) {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`);
+    res = await fetch(`${API_URL}${path}`, init);
   } catch {
     throw new Error(`No s'ha pogut connectar amb el servidor (${API_URL})`);
   }
 
-  const body = (await res.json()) as ApiResponse<T>;
+  let body: ApiResponse<T>;
+  try {
+    body = (await res.json()) as ApiResponse<T>;
+  } catch {
+    // Express respon amb una pàgina HTML si la ruta no existeix
+    throw new ApiError(`El servidor ha respost amb un error (${res.status})`, res.status);
+  }
   if (!body.success) {
-    throw new Error(body.error || `Error ${res.status}`);
+    throw new ApiError(body.error || `Error ${res.status}`, res.status);
   }
   return body;
 }
@@ -40,6 +53,19 @@ export async function apiGetPage<T>(path: string): Promise<Page<T>> {
     page: Number(body.page ?? 1),
     pages: Number(body.pages ?? 1),
   };
+}
+
+export async function apiPost<T>(path: string, data: unknown): Promise<T> {
+  const init = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  };
+  return (await request<T>(path, init)).data;
+}
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  return (await request<T>(path, { method: 'DELETE' })).data;
 }
 
 // Construeix "?a=1&b=2" ignorant els valors buits
