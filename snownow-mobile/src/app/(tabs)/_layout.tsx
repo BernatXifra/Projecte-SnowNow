@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
+import { AccountButton } from '../../components/AccountButton';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { useTheme } from '../../theme';
 
@@ -26,6 +27,7 @@ export default function TabLayout() {
         headerStyle: { backgroundColor: colors.background },
         headerShadowVisible: false,
         headerTitleStyle: { color: colors.text },
+        headerLeft: () => <AccountButton />,
         headerRight: () => <ThemeToggle />,
       }}
     >

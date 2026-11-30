@@ -12,7 +12,7 @@ import {
   ReservationResult,
 } from '../api/rentals';
 import { categoryLabels, categoryOrder, itemDetail, itemTitle, measurementInfo } from '../components/rentalLabels';
-import { currentSkier } from '../session';
+import { useAuth } from '../context/AuthContext';
 import { Palette, useTheme } from '../theme';
 import { addDays, dayFromToday, formatDay } from '../utils/dates';
 
@@ -41,6 +41,7 @@ const isCategory = (value: unknown): value is RentalCategory =>
 export default function ReservaScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { skier } = useAuth();
   const params = useLocalSearchParams<{ resortId: string; resortName?: string; category?: string }>();
 
   const [category, setCategory] = useState<RentalCategory>(isCategory(params.category) ? params.category : 'skis');
@@ -76,13 +77,17 @@ export default function ReservaScreen() {
   const canSubmit = validMeasurement && !noStock && !sizeWarning && !submitting;
 
   const submit = async () => {
+    if (!skier) {
+      router.push('/login');
+      return;
+    }
     if (!canSubmit || !params.resortId) return;
     setSubmitting(true);
     setError(null);
     try {
       const reservation = await createReservation({
         resortId: params.resortId,
-        skierId: currentSkier.id,
+        skierId: skier.skierId,
         category,
         measurement,
         startDate,
@@ -239,7 +244,9 @@ export default function ReservaScreen() {
         {submitting ? (
           <ActivityIndicator color={colors.onPrimary} />
         ) : (
-          <Text style={styles.ctaText}>Confirma la reserva</Text>
+          <Text style={styles.ctaText}>
+            {skier ? 'Confirma la reserva' : 'Identifica’t per reservar'}
+          </Text>
         )}
       </Pressable>
     </ScrollView>
