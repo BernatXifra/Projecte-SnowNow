@@ -1,0 +1,399 @@
+<!doctype html>
+<!--
+  MÒDUL 1 · Mapa 3D de pistes en temps real
+  Servit pel backend a /mapa. Paràmetres opcionals:
+    ?resortId=<_id de l'estació>   estació inicial
+    &embed=1                       amaga el selector (per posar-lo dins l'app amb un WebView)
+    &theme=dark                    mode fosc
+  Dades: GET /api/slopes (estat inicial) + WebSocket /ws/slopes (canvis en directe via Change Streams).
+-->
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>SnowNow · Mapa de pistes</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<style>
+  :root { --bg:#f4f6f9; --card:#fffffff0; --ink:#14202e; --muted:#5d6b7a; --line:#dde3ea; --accent:#1d5fd1; }
+  :root[data-theme="dark"] { --bg:#0b1220; --card:#111a2bf0; --ink:#e6edf6; --muted:#9aa8b8; --line:#26324a; --accent:#5b8cff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  #map { position:absolute; inset:0; }
+  .card { position:absolute; z-index:2; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 4px 16px #0003; }
+  #top { left:10px; right:10px; top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px; }
+  #top select { flex:1; min-width:140px; font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--ink); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; background:transparent; color:var(--muted); padding:6px 10px; font:inherit; cursor:pointer; }
+  .seg button.on { background:var(--accent); color:#fff; }
+  .live { font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:5px; color:var(--muted); white-space:nowrap; }
+  .live::before { content:""; width:8px; height:8px; border-radius:50%; background:#9aa3ae; }
+  .live.on { color:#1f9d55; } .live.on::before { background:#1f9d55; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  body.embed #resort { display:none; }
+  #rot { right:10px; bottom:30px; display:flex; flex-direction:column; overflow:hidden; }
+  #rot button { border:0; border-bottom:1px solid var(--line); background:transparent; color:var(--ink); width:40px; height:40px; font-size:18px; cursor:pointer; }
+  #rot button:last-child { border-bottom:0; }
+  #legend { left:10px; bottom:30px; padding:8px 10px; font-size:12px; }
+  #legend .l { display:flex; align-items:center; gap:6px; margin:2px 0; }
+  #legend i { display:inline-block; width:22px; height:5px; border-radius:3px; }
+  #summary { left:10px; top:70px; padding:6px 10px; font-size:12.5px; color:var(--muted); }
+  #summary b { color:var(--ink); }
+  #status { left:50%; top:50%; transform:translate(-50%,-50%); padding:14px 16px; text-align:center; max-width:300px; display:none; }
+  .q { font:700 11px/1 system-ui; color:#fff; border-radius:9px; padding:3px 6px; border:2px solid #fff; box-shadow:0 1px 4px #0005; white-space:nowrap; cursor:pointer; }
+  .maplibregl-popup-content { background:var(--card); color:var(--ink); border-radius:10px; padding:10px 12px; min-width:190px; }
+  .maplibregl-popup-tip { border-top-color:var(--card) !important; border-bottom-color:var(--card) !important; }
+  .pp h3 { margin:0 0 6px; font-size:14px; }
+  .pp table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  .pp td { padding:2px 0; } .pp td:first-child { color:var(--muted); padding-right:10px; }
+  .tag { display:inline-block; border-radius:5px; padding:1px 6px; color:#fff; font-size:11.5px; font-weight:600; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top" class="card">
+  <select id="resort" aria-label="Estació"></select>
+  <div class="seg" id="mode"><button data-m="dif" class="on">Dificultat</button><button data-m="ocu">Ocupació</button></div>
+  <div class="seg" id="base"><button data-b="neu" title="Neu">❄️</button><button data-b="sat" title="Satèl·lit">🛰️</button><button data-b="mapa" title="Mapa">🗺️</button></div>
+  <span class="live" id="live">Connectant</span>
+</div>
+<div id="summary" class="card"></div>
+<div id="rot" class="card">
+  <button id="rotL" title="Girar a l'esquerra">↺</button>
+  <button id="rotR" title="Girar a la dreta">↻</button>
+  <button id="home" title="Vista panoràmica">🧭</button>
+</div>
+<div id="legend" class="card"></div>
+<div id="status" class="card"></div>
+
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  if (params.get('embed') === '1') document.body.classList.add('embed');
+  var dark = params.get('theme') === 'dark';
+  if (dark) document.documentElement.dataset.theme = 'dark';
+
+  var DIF = { green:['Verda','#1f9d55'], blue:['Blava','#1d5fd1'], red:['Vermella','#d62f2f'], black:['Negra', dark ? '#e6edf6' : '#111111'] };
+  var LIFT = { gondola:'Telecabina', cable_car:'Telefèric', chair_lift:'Telecadira', mixed_lift:'Telemix', drag_lift:'Teleesquí',
+               't-bar':'Teleesquí', 'j-bar':'Teleesquí', platter:'Teleesquí', rope_tow:'Telecorda', magic_carpet:'Cinta' };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+
+  // Escala d'ocupació/espera: verd → groc → taronja → vermell
+  function scale(t) {
+    t = Math.max(0, Math.min(1, t || 0));
+    var st = [[0,[31,157,85]],[.35,[240,200,30]],[.65,[240,130,20]],[1,[200,30,30]]];
+    for (var i = 1; i < st.length; i++) if (t <= st[i][0]) {
+      var a = st[i-1], b = st[i], k = (t - a[0]) / (b[0] - a[0]);
+      return 'rgb(' + a[1].map(function (v, j) { return Math.round(v + (b[1][j] - v) * k); }).join(',') + ')';
+    }
+    return 'rgb(200,30,30)';
+  }
+  var waitColor = function (m) { return scale((m || 0) / 20); };
+
+  // Envia un missatge a l'app (si el mapa està dins un WebView de React Native)
+  function toApp(msg) { try { window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {} }
+
+  // ---------- Mapa ----------
+  // Tres fons:
+  //   ❄️ neu      → foto de satèl·lit + capa de neu que depèn de l'ALTITUD (com a la realitat:
+  //                 bosc i prats a les valls, neu a partir de ~1.600 m, més espessa com més amunt)
+  //   🛰️ satèl·lit → la foto tal qual
+  //   🗺️ mapa     → OpenStreetMap
+  var DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  var SNOW_LINE = Number(params.get('snow')) || 1600; // cota de neu (es pot canviar amb ?snow=1800)
+  // Neu semitransparent per sobre de la foto
+  // Neu semitransparent per sobre de la foto: suau a cotes mitjanes (deixa veure el bosc, que al
+  // Pirineu arriba fins als ~2.100 m) i ben blanca a les zones altes
+  var snowRamp = ['interpolate', ['linear'], ['elevation'],
+    SNOW_LINE - 150, 'rgba(255,255,255,0)',
+    SNOW_LINE,       'rgba(246,249,253,0.3)',
+    SNOW_LINE + 300, 'rgba(246,249,253,0.5)',
+    SNOW_LINE + 600, 'rgba(248,251,255,0.85)',
+    SNOW_LINE + 900, 'rgba(250,252,255,0.93)'];
+  // Colors de terreny per si la foto no carrega (bosc → prat → roca → neu)
+  var terrainRamp = ['interpolate', ['linear'], ['elevation'],
+    600, '#4f6b3f', 1200, '#6f8152', SNOW_LINE - 200, '#9c9a7c', SNOW_LINE, '#dfe6ec', SNOW_LINE + 300, '#f5f8fb'];
+  var BASES = {
+    neu:  { sat:true,  snow:true,  osm:false, hs: { 'hillshade-exaggeration':0.45, 'hillshade-shadow-color':'#22324a', 'hillshade-highlight-color':'#ffffff', 'hillshade-accent-color':'#22324a' } },
+    sat:  { sat:true,  snow:false, osm:false, hs: { 'hillshade-exaggeration':0.2,  'hillshade-shadow-color':'#000000', 'hillshade-highlight-color':'#ffffff', 'hillshade-accent-color':'#000000' } },
+    mapa: { sat:false, snow:false, osm:true,  hs: { 'hillshade-exaggeration':0.45, 'hillshade-shadow-color':'#3b4a5e', 'hillshade-highlight-color':'#ffffff', 'hillshade-accent-color':'#000000' } },
+  };
+  var savedBase = null;
+  try { savedBase = localStorage.getItem('snownow-base'); } catch (e) {}
+  var base = BASES[params.get('base')] ? params.get('base') : (BASES[savedBase] ? savedBase : 'neu');
+  var vis = function (on) { return on ? 'visible' : 'none'; };
+
+  var map = new maplibregl.Map({
+    container: 'map',
+    style: { version: 8,
+      sources: {
+        sat:  { type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize:256, maxzoom:18, attribution:'Imatge © Esri' },
+        osm:  { type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize:256, maxzoom:19, attribution:'© OpenStreetMap' },
+        dem:  { type:'raster-dem', tiles:[DEM], encoding:'terrarium', tileSize:256, maxzoom:14, attribution:'Relleu © Mapzen/AWS' },
+        hs:   { type:'raster-dem', tiles:[DEM], encoding:'terrarium', tileSize:256, maxzoom:14 } },
+      layers: [
+        { id:'bg', type:'background', paint:{ 'background-color': dark ? '#1b2538' : '#e9eef3' } },
+        { id:'terrain-colors', type:'color-relief', source:'hs', paint:{ 'color-relief-color': terrainRamp } },
+        { id:'sat', type:'raster', source:'sat', layout:{ visibility: vis(BASES[base].sat) }, paint:{ 'raster-saturation':-0.15 } },
+        { id:'osm', type:'raster', source:'osm', layout:{ visibility: vis(BASES[base].osm) }, paint:{ 'raster-saturation': -0.3, 'raster-brightness-max': dark ? 0.75 : 1 } },
+        { id:'snow', type:'color-relief', source:'hs', layout:{ visibility: vis(BASES[base].snow) }, paint:{ 'color-relief-color': snowRamp } },
+        { id:'hs', type:'hillshade', source:'hs', paint: BASES[base].hs } ],
+      terrain: { source:'dem', exaggeration:1.3 } },
+    center: [1.94, 42.34], zoom: 12.5, pitch: 62, maxPitch: 80, attributionControl: { compact: true }
+  });
+
+  function setBase(b) {
+    if (!BASES[b]) return;
+    base = b;
+    try { localStorage.setItem('snownow-base', b); } catch (e) {}
+    map.setLayoutProperty('sat', 'visibility', vis(BASES[b].sat));
+    map.setLayoutProperty('osm', 'visibility', vis(BASES[b].osm));
+    map.setLayoutProperty('snow', 'visibility', vis(BASES[b].snow));
+    var hs = BASES[b].hs;
+    Object.keys(hs).forEach(function (k) { map.setPaintProperty('hs', k, hs[k]); });
+    Array.prototype.forEach.call($('base').children, function (btn) { btn.classList.toggle('on', btn.dataset.b === b); });
+  }
+  Array.prototype.forEach.call($('base').children, function (btn) { btn.classList.toggle('on', btn.dataset.b === base); });
+  $('base').onclick = function (e) { var b = e.target.dataset && e.target.dataset.b; if (b) setBase(b); };
+
+  // Els crèdits dels mapes són obligatoris, però els deixem plegats en una petita ⓘ
+  function foldCredits() { var a = document.querySelector('.maplibregl-ctrl-attrib'); if (a) a.classList.remove('maplibregl-compact-show'); }
+  map.once('load', foldCredits);
+  map.once('style.load', function () { setTimeout(foldCredits, 1500); });
+
+  window.snowMap = map;       // per depurar des de la consola del navegador
+  var items = new Map();      // _id → document de slopes_and_lifts
+  var modeOcu = false, home = null, socket = null, resortId = null, popup = null, popupId = null;
+  var userMoved = false;
+  ['dragstart','rotatestart','zoomstart','pitchstart'].forEach(function (ev) { map.on(ev, function (e) { if (e.originalEvent) userMoved = true; }); });
+  var markers = new Map();    // _id del remuntador → marcador de l'espera
+
+  // 'style.load' (i no 'load'): així el mapa funciona encara que el fons o el relleu no carreguin
+  map.once('style.load', function () {
+    var empty = { type:'FeatureCollection', features:[] };
+    ['slopes','lifts','queues'].forEach(function (s) { map.addSource(s, { type:'geojson', data:empty }); });
+    map.addLayer({ id:'slopes-casing', type:'line', source:'slopes', filter:['==',['get','open'],true],
+      layout:{ 'line-cap':'round','line-join':'round' },
+      paint:{ 'line-color': dark ? '#0b1220' : '#ffffff', 'line-width':['interpolate',['linear'],['zoom'],11,4,15,11], 'line-opacity':.9 } });
+    map.addLayer({ id:'slopes-closed', type:'line', source:'slopes', filter:['==',['get','open'],false],
+      paint:{ 'line-color':'#8a94a3', 'line-width':['interpolate',['linear'],['zoom'],11,1.5,15,4], 'line-dasharray':[2,1.5], 'line-opacity':.85 } });
+    map.addLayer({ id:'slopes-open', type:'line', source:'slopes', filter:['==',['get','open'],true],
+      layout:{ 'line-cap':'round','line-join':'round' },
+      paint:{ 'line-color':['get','color'], 'line-width':['interpolate',['linear'],['zoom'],11,2,15,6] } });
+    map.addLayer({ id:'queues', type:'line', source:'queues', layout:{ 'line-cap':'round' },
+      paint:{ 'line-color':['get','color'], 'line-width':['interpolate',['linear'],['zoom'],12,4,16,9], 'line-dasharray':[0,1.6] } });
+    map.addLayer({ id:'lifts-base', type:'line', source:'lifts',
+      paint:{ 'line-color':['case',['get','open'], dark ? '#e6edf6' : '#111', '#9aa3ae'], 'line-width':['interpolate',['linear'],['zoom'],11,2.5,15,5] } });
+    map.addLayer({ id:'lifts-dash', type:'line', source:'lifts',
+      paint:{ 'line-color': dark ? '#0b1220' : '#fff', 'line-width':['interpolate',['linear'],['zoom'],11,1.2,15,2.6], 'line-dasharray':[1.2,1.2] } });
+    // Capes invisibles més gruixudes per poder tocar les línies amb el dit
+    map.addLayer({ id:'slopes-hit', type:'line', source:'slopes', paint:{ 'line-width':18, 'line-opacity':0 } });
+    map.addLayer({ id:'lifts-hit', type:'line', source:'lifts', paint:{ 'line-width':18, 'line-opacity':0 } });
+
+    map.on('click', function (e) {
+      var f = map.queryRenderedFeatures(e.point, { layers:['lifts-hit','slopes-hit'] })[0];
+      if (f) openPopup(f.properties.id, e.lngLat);
+    });
+    ['slopes-hit','lifts-hit'].forEach(function (l) {
+      map.on('mouseenter', l, function () { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', l, function () { map.getCanvas().style.cursor = ''; });
+    });
+    loadResorts();
+  });
+
+  // ---------- Estacions ----------
+  function loadResorts() {
+    fetch('/api/resorts/search?limit=100').then(function (r) { return r.json(); }).then(function (body) {
+      var list = body.data || [];
+      list.forEach(function (r) { $('resort').add(new Option(r.name, r._id)); });
+      var wanted = params.get('resortId');
+      var first = list.some(function (r) { return r._id === wanted; }) ? wanted : (list[0] && list[0]._id);
+      if (!first) return status('No hi ha cap estació a la base de dades.');
+      $('resort').value = first;
+      selectResort(first);
+    }).catch(function () { status('No s\'ha pogut connectar amb el servidor.'); });
+  }
+  $('resort').onchange = function () { selectResort($('resort').value); };
+
+  function selectResort(id) {
+    resortId = id;
+    items.clear();
+    if (popup) popup.remove();
+    status('Carregant pistes...');
+    fetch('/api/slopes?resortId=' + id).then(function (r) { return r.json(); }).then(function (body) {
+      if (id !== resortId) return;
+      if (!body.success) return status(esc(body.error || 'Error carregant les pistes.'));
+      body.data.forEach(function (d) { items.set(d._id, d); });
+      if (!items.size) return status('Aquesta estació encara no té pistes importades.');
+      status(null);
+      fitResort();
+      redraw();
+      connect();
+      toApp({ type:'loaded', resortId:id, count:items.size });
+    }).catch(function () { status('No s\'han pogut carregar les pistes.'); });
+  }
+
+  // Encara la càmera "des de la vall": la direcció mitjana costa amunt dels remuntadors
+  function fitResort() {
+    var b = new maplibregl.LngLatBounds(), x = 0, y = 0, lat = 0;
+    items.forEach(function (d) {
+      var c = d.geometry.coordinates;
+      c.forEach(function (p) { b.extend(p); });
+      if (d.type === 'lift') { var a = c[0], z = c[c.length-1]; x += (z[0]-a[0]) * Math.cos(a[1]*Math.PI/180); y += z[1]-a[1]; lat = a[1]; }
+    });
+    var bearing = (x || y) ? Math.atan2(x, y) * 180 / Math.PI : 0;
+    // Marge al voltant de l'estació on es pot moure el mapa (proporcional a la mida de l'estació)
+    var m = Math.max(0.04, (b.getEast() - b.getWest()) * 0.8, (b.getNorth() - b.getSouth()) * 0.8);
+    map.setMaxBounds(null);
+    map.setMinZoom(0);
+    home = { bounds:b, bearing:bearing };
+    goHome(0);
+    // Quan el relleu acaba de carregar, l'altitud real (~2.000 m) mou el punt de vista:
+    // tornem a centrar, si l'usuari encara no ha tocat el mapa.
+    userMoved = false;
+    map.once('idle', function () { if (!userMoved) goHome(0); });
+    map.setMaxBounds([[b.getWest()-m, b.getSouth()-m], [b.getEast()+m, b.getNorth()+m]]);
+    map.setMinZoom(Math.max(10, map.getZoom() - 1.5));
+  }
+  // Centra l'estació: calcula la càmera vista des de dalt i després inclina el mapa (3D)
+  var homeToken = 0;
+  function goHome(duration) {
+    if (!home) return;
+    var token = ++homeToken;
+    var cam = map.cameraForBounds(home.bounds, { bearing:home.bearing, padding:{ top:80, bottom:50, left:30, right:60 } });
+    if (!cam) return;
+    var view = { center:cam.center, zoom:cam.zoom + 0.2, bearing:home.bearing, pitch:62 };
+    // Amb relleu 3D, la càmera s'ha de col·locar a l'altitud del terreny (~2.000 m a les estacions);
+    // si no, MapLibre la recol·loca i l'estació queda desplaçada cap amunt de la pantalla.
+    try {
+      var e = map.terrain && map.terrain.getElevationForLngLatZoom(maplibregl.LngLat.convert(cam.center), Math.floor(view.zoom));
+      if (e) view.elevation = e;
+    } catch (err) {}
+    if (!duration) return map.jumpTo(view);
+    map.easeTo(Object.assign({ duration:duration }, view));
+    map.once('moveend', function () { if (token === homeToken) map.jumpTo(view); });
+  }
+  $('home').onclick = function () { userMoved = true; goHome(900); };
+  function rotate(deg) { userMoved = true; homeToken++; map.easeTo({ bearing: map.getBearing() + deg, duration:500 }); }
+  $('rotL').onclick = function () { rotate(-45); };
+  $('rotR').onclick = function () { rotate(45); };
+
+  // ---------- Temps real ----------
+  function connect() {
+    if (socket) { socket.onclose = null; socket.close(); }
+    var url = location.origin.replace(/^http/, 'ws') + '/ws/slopes?resortId=' + resortId;
+    var ws = new WebSocket(url);
+    socket = ws;
+    ws.onopen = function () { $('live').textContent = 'En directe'; $('live').className = 'live on'; };
+    ws.onclose = function () {
+      if (socket !== ws) return;
+      $('live').textContent = 'Reconnectant'; $('live').className = 'live';
+      setTimeout(function () { if (socket === ws) selectResort(resortId); }, 3000);
+    };
+    ws.onmessage = function (e) {
+      var msg; try { msg = JSON.parse(e.data); } catch (err) { return; }
+      if (msg.type !== 'slope.updated' || !msg.data || msg.data.resortId !== resortId) return;
+      items.set(msg.data._id, msg.data);
+      scheduleRedraw();
+    };
+  }
+
+  // Molts canvis seguits (simulador) → un sol repintat per fotograma
+  var pending = false;
+  function scheduleRedraw() { if (pending) return; pending = true; requestAnimationFrame(function () { pending = false; redraw(); }); }
+
+  // ---------- Pintar ----------
+  function redraw() {
+    var slopes = [], lifts = [], queues = [], seen = new Set();
+    items.forEach(function (d) {
+      if (d.type === 'slope') {
+        slopes.push({ type:'Feature', geometry:d.geometry, properties:{ id:d._id, open:d.status === 'open',
+          color: modeOcu ? scale(d.occupancy) : (DIF[d.difficulty] || ['', '#6b7a8f'])[1] } });
+        return;
+      }
+      var open = d.status === 'open', c = d.geometry.coordinates, base = c[0], next = c[1];
+      lifts.push({ type:'Feature', geometry:d.geometry, properties:{ id:d._id, open:open } });
+      // Cua: filera de punts a la base, en sentit contrari al remuntador, llargada ∝ espera
+      var dx = base[0]-next[0], dy = base[1]-next[1], n = Math.hypot(dx * Math.cos(base[1]*Math.PI/180), dy) || 1;
+      var meters = Math.min(220, 12 + (d.waitMinutes || 0) * 9), k = meters / 111000;
+      var end = [base[0] + dx / n * k, base[1] + dy / n * k];
+      if (open && d.waitMinutes > 1) queues.push({ type:'Feature', geometry:{ type:'LineString', coordinates:[base, end] }, properties:{ color:waitColor(d.waitMinutes) } });
+      seen.add(d._id);
+      var m = markers.get(d._id);
+      if (!m) {
+        var el = document.createElement('div'); el.className = 'q';
+        el.onclick = function (ev) { ev.stopPropagation(); openPopup(d._id, { lng:base[0], lat:base[1] }); };
+        m = new maplibregl.Marker({ element:el, anchor:'bottom', offset:[0,-4], opacityWhenCovered:'1' }).setLngLat(end).addTo(map);
+        markers.set(d._id, m);
+      }
+      m.setLngLat(end);
+      m.getElement().textContent = open ? (d.waitMinutes || 0) + '′' : 'Tancat';
+      m.getElement().style.background = open ? waitColor(d.waitMinutes) : '#7d8794';
+      // Sense cua (0-1 min) no cal etiqueta: el mapa queda més net i les cues de veritat destaquen
+      m.getElement().style.display = open && (d.waitMinutes || 0) <= 1 ? 'none' : '';
+    });
+    markers.forEach(function (m, id) { if (!seen.has(id)) { m.remove(); markers.delete(id); } });
+    map.getSource('slopes').setData({ type:'FeatureCollection', features:slopes });
+    map.getSource('lifts').setData({ type:'FeatureCollection', features:lifts });
+    map.getSource('queues').setData({ type:'FeatureCollection', features:queues });
+    drawSummary(); drawLegend(); refreshPopup();
+  }
+
+  function drawSummary() {
+    var s = 0, so = 0, l = 0, lo = 0, w = 0;
+    items.forEach(function (d) {
+      if (d.type === 'slope') { s++; if (d.status === 'open') so++; }
+      else { l++; if (d.status === 'open') { lo++; w += d.waitMinutes || 0; } }
+    });
+    $('summary').innerHTML = '<b>' + so + '/' + s + '</b> trams de pista oberts · <b>' + lo + '/' + l + '</b> remuntadors · espera mitjana <b>' + (lo ? Math.round(w / lo) : 0) + ' min</b>';
+  }
+
+  function drawLegend() {
+    var closed = '<div class="l"><i style="background:repeating-linear-gradient(90deg,#8a94a3 0 6px,transparent 6px 10px)"></i>Tancada</div>';
+    $('legend').innerHTML = modeOcu
+      ? '<b>Ocupació</b><div class="l"><i style="width:110px;background:linear-gradient(90deg,' + [0,.35,.65,1].map(scale).join(',') + ')"></i></div><div class="l" style="justify-content:space-between;width:110px"><span>Buida</span><span>Plena</span></div>' + closed
+      : '<b>Dificultat</b>' + ['green','blue','red','black'].map(function (k) { return '<div class="l"><i style="background:' + DIF[k][1] + '"></i>' + DIF[k][0] + '</div>'; }).join('') + closed;
+  }
+
+  $('mode').onclick = function (e) {
+    var m = e.target.dataset && e.target.dataset.m; if (!m) return;
+    modeOcu = m === 'ocu';
+    Array.prototype.forEach.call($('mode').children, function (b) { b.classList.toggle('on', b === e.target); });
+    redraw();
+  };
+
+  // ---------- Fitxa en clicar ----------
+  function popupHtml(d) {
+    var open = d.status === 'open';
+    var state = '<b style="color:' + (open ? '#1f9d55' : '#d62f2f') + '">';
+    if (d.type === 'slope') {
+      var dif = DIF[d.difficulty] || ['—', '#6b7a8f'];
+      return '<div class="pp"><h3>⛷️ ' + esc(d.name) + '</h3><table>' +
+        '<tr><td>Dificultat</td><td><span class="tag" style="background:' + (d.difficulty === 'black' ? '#111' : dif[1]) + '">' + dif[0] + '</span></td></tr>' +
+        '<tr><td>Estat</td><td>' + state + (open ? 'Oberta' : 'Tancada') + '</b></td></tr>' +
+        '<tr><td>Ocupació</td><td>' + (open ? '<span class="tag" style="background:' + scale(d.occupancy) + '">' + Math.round((d.occupancy || 0) * 100) + '%</span> ~' + (d.skiersCount || 0) + ' persones' : '—') + '</td></tr>' +
+        '<tr><td>Longitud</td><td>' + (d.lengthMeters || 0) + ' m</td></tr></table></div>';
+    }
+    return '<div class="pp"><h3>🚡 ' + esc(d.name) + '</h3><table>' +
+      '<tr><td>Tipus</td><td>' + (LIFT[d.liftType] || 'Remuntador') + '</td></tr>' +
+      '<tr><td>Estat</td><td>' + state + (open ? 'Obert' : 'Tancat') + '</b></td></tr>' +
+      '<tr><td>Espera</td><td>' + (open ? '<span class="tag" style="background:' + waitColor(d.waitMinutes) + '">' + (d.waitMinutes || 0) + ' min</span> · ' + (d.queueLength || 0) + ' persones' : '—') + '</td></tr>' +
+      '<tr><td>Capacitat</td><td>' + (d.capacityPerHour || '—') + ' pers/h</td></tr>' +
+      '<tr><td>Recorregut</td><td>' + (d.lengthMeters || 0) + ' m</td></tr></table></div>';
+  }
+  function openPopup(id, lngLat) {
+    var d = items.get(id); if (!d) return;
+    if (popup) popup.remove();
+    popupId = id;
+    popup = new maplibregl.Popup({ maxWidth:'280px' }).setLngLat(lngLat).setHTML(popupHtml(d)).addTo(map);
+    popup.on('close', function () { popupId = null; });
+    toApp({ type:'select', item:{ _id:d._id, type:d.type, name:d.name } });
+  }
+  function refreshPopup() { if (popup && popupId && popup.isOpen() && items.get(popupId)) popup.setHTML(popupHtml(items.get(popupId))); }
+
+  function status(html) { var s = $('status'); if (!html) { s.style.display = 'none'; return; } s.innerHTML = html; s.style.display = 'block'; }
+})();
+</script>
+</body>
+</html>

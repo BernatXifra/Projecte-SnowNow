@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -26,6 +27,9 @@ app.use('/api/skiers', skierRoutes);
 app.use('/api/skier-sessions', skierSessionRoutes);
 app.use('/api/rentals', rentalRoutes);
 app.use('/api/slopes', slopeRoutes);
+
+// Mòdul 1: mapa 3D (/mapa) i panell de l'operari (/operari), a la carpeta public/
+app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
 // Pàgina de prova del temps real (mòdul 1): http://localhost:5000/proves/pistes-en-directe
 app.get('/proves/pistes-en-directe', liveTestPage);
