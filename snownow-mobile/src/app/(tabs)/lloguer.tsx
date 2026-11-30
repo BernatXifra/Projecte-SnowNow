@@ -1,0 +1,304 @@
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { ApiError } from '../../api/client';
+import {
+  cancelReservation,
+  getInventory,
+  getSkierReservations,
+  RentalCategory,
+  RentalItem,
+  reservationItem,
+  ReservationResult,
+} from '../../api/rentals';
+import { Resort, searchResorts } from '../../api/resorts';
+import { RentalItemCard } from '../../components/RentalItemCard';
+import { categoryLabels, categoryOrder, itemTitle } from '../../components/rentalLabels';
+import { currentSkier } from '../../session';
+import { Palette, useTheme } from '../../theme';
+import { formatDay } from '../../utils/dates';
+
+export default function LloguerScreen() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+
+  const [resorts, setResorts] = useState<Resort[]>([]);
+  const [resortId, setResortId] = useState<string>();
+  const [category, setCategory] = useState<RentalCategory>('skis');
+
+  const [items, setItems] = useState<RentalItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [reservations, setReservations] = useState<ReservationResult[]>([]);
+  const [reservationsNote, setReservationsNote] = useState<string | null>(null);
+
+  const resort = resorts.find((r) => r._id === resortId);
+
+  // Les estacions per triar on es lloga (fa servir la cerca del mòdul 2)
+  const loadResorts = useCallback(async () => {
+    const page = await searchResorts({ limit: 100 });
+    setResorts(page.data);
+    setResortId((current) => current ?? page.data[0]?._id);
+    if (page.data.length === 0) setLoading(false);
+  }, []);
+
+  const loadItems = useCallback(async () => {
+    if (!resortId) return;
+    try {
+      setItems(await getInventory(resortId, category));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [resortId, category]);
+
+  const loadReservations = useCallback(async () => {
+    try {
+      const all = await getSkierReservations(currentSkier.id);
+      setReservations(all.filter((r) => r.reservation.status === 'confirmed'));
+      setReservationsNote(null);
+    } catch (e) {
+      setReservationsNote(
+        e instanceof ApiError && e.status === 404
+          ? 'La llista de reserves no està disponible al servidor.'
+          : 'No s’han pogut carregar les teves reserves.'
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    loadResorts().catch((e) => {
+      setError(e instanceof Error ? e.message : String(e));
+      setLoading(false);
+    });
+  }, [loadResorts]);
+
+  useEffect(() => {
+    if (!resortId) return;
+    setLoading(true);
+    loadItems().finally(() => setLoading(false));
+  }, [loadItems, resortId]);
+
+  // En tornar del formulari de reserva, la llista de reserves s'actualitza
+  useFocusEffect(
+    useCallback(() => {
+      loadReservations();
+    }, [loadReservations])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      if (resorts.length === 0) await loadResorts();
+      await Promise.all([loadItems(), loadReservations()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setRefreshing(false);
+  };
+
+  const confirmCancel = (result: ReservationResult) => {
+    Alert.alert('Anul·lar la reserva?', 'El material quedarà lliure per a altres esquiadors.', [
+      { text: 'No', style: 'cancel' },
+      {
+        text: 'Anul·la',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await cancelReservation(result.reservation._id);
+            await loadReservations();
+          } catch (e) {
+            Alert.alert('No s’ha pogut anul·lar', e instanceof Error ? e.message : String(e));
+          }
+        },
+      },
+    ]);
+  };
+
+  const openForm = () => {
+    if (!resort) return;
+    router.push({
+      pathname: '/reserva',
+      params: { resortId: resort._id, resortName: resort.name, category },
+    });
+  };
+
+  const header = (
+    <View style={styles.header}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {resorts.map((r) => {
+          const active = r._id === resortId;
+          return (
+            <Pressable
+              key={r._id}
+              onPress={() => setResortId(r._id)}
+              style={[styles.chip, active && styles.chipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{r.name}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <View style={styles.segmented}>
+        {categoryOrder.map((c) => {
+          const active = c === category;
+          return (
+            <Pressable
+              key={c}
+              onPress={() => setCategory(c)}
+              style={[styles.segment, active && styles.segmentActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{categoryLabels[c]}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Pressable
+        onPress={openForm}
+        disabled={!resort}
+        style={({ pressed }) => [styles.cta, (!resort || pressed) && { opacity: 0.7 }]}
+        accessibilityRole="button"
+      >
+        <Text style={styles.ctaText}>Reserva {categoryLabels[category].toLowerCase()}</Text>
+      </Pressable>
+
+      <View style={styles.section}>
+        <Text style={styles.cardTitle}>Les meves reserves</Text>
+        {reservationsNote ? (
+          <Text style={styles.note}>{reservationsNote}</Text>
+        ) : reservations.length === 0 ? (
+          <Text style={styles.note}>No tens cap reserva activa.</Text>
+        ) : (
+          reservations.map((r) => (
+            <View key={r.reservation._id} style={styles.reservation}>
+              <View style={styles.reservationInfo}>
+                <Text style={styles.reservationTitle}>{itemTitle(reservationItem(r))}</Text>
+                <Text style={styles.note}>
+                  {formatDay(r.reservation.startDate)} → {formatDay(r.reservation.endDate)}
+                </Text>
+              </View>
+              <Pressable onPress={() => confirmCancel(r)} hitSlop={8} accessibilityRole="button">
+                <Text style={styles.cancel}>Anul·la</Text>
+              </Pressable>
+            </View>
+          ))
+        )}
+      </View>
+
+      <Text style={styles.sectionTitle}>
+        Catàleg {resort ? `· ${resort.name}` : ''}
+      </Text>
+    </View>
+  );
+
+  return (
+    <View style={styles.container}>
+      {error && items.length === 0 ? (
+        <View style={styles.center}>
+          <Text style={styles.error}>{error}</Text>
+          <Pressable onPress={onRefresh} style={styles.retry}>
+            <Text style={styles.retryText}>Torna-ho a provar</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <FlatList
+          data={loading ? [] : items}
+          keyExtractor={(item) => item._id}
+          contentContainerStyle={styles.list}
+          ListHeaderComponent={header}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+          }
+          ListEmptyComponent={
+            loading ? (
+              <ActivityIndicator style={styles.loader} color={colors.primary} />
+            ) : (
+              <Text style={styles.empty}>
+                {resorts.length === 0
+                  ? 'Encara no hi ha estacions registrades.'
+                  : `Aquesta estació encara no té ${categoryLabels[category].toLowerCase()} de lloguer.`}
+              </Text>
+            )
+          }
+          renderItem={({ item }) => (
+            <View style={styles.itemRow}>
+              <RentalItemCard item={item} />
+            </View>
+          )}
+        />
+      )}
+    </View>
+  );
+}
+
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    list: { paddingBottom: 24, gap: 10 },
+    header: { paddingTop: 4, gap: 14 },
+    chips: { flexDirection: 'row', gap: 6, paddingHorizontal: 16 },
+    chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.chip },
+    chipActive: { backgroundColor: colors.primary },
+    chipText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+    chipTextActive: { color: colors.onPrimary },
+    segmented: {
+      flexDirection: 'row',
+      marginHorizontal: 16,
+      padding: 4,
+      borderRadius: 10,
+      backgroundColor: colors.chip,
+    },
+    segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+    segmentActive: { backgroundColor: colors.card },
+    segmentText: { fontSize: 13, color: colors.textMuted, fontWeight: '500' },
+    segmentTextActive: { color: colors.primary, fontWeight: '700' },
+    cta: {
+      marginHorizontal: 16,
+      paddingVertical: 13,
+      borderRadius: 12,
+      alignItems: 'center',
+      backgroundColor: colors.primary,
+    },
+    ctaText: { color: colors.onPrimary, fontSize: 16, fontWeight: '700' },
+    section: {
+      marginHorizontal: 16,
+      padding: 14,
+      gap: 10,
+      borderRadius: 16,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    sectionTitle: { fontSize: 15, fontWeight: '700', color: colors.text, marginHorizontal: 16 },
+    cardTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
+    itemRow: { marginHorizontal: 16 },
+    reservation: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    reservationInfo: { flex: 1 },
+    reservationTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
+    cancel: { color: colors.danger, fontWeight: '600' },
+    note: { fontSize: 13, color: colors.textMuted },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+    loader: { marginTop: 24 },
+    error: { color: colors.danger, textAlign: 'center', marginBottom: 12 },
+    retry: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, backgroundColor: colors.primary },
+    retryText: { color: colors.onPrimary, fontWeight: '600' },
+    empty: { textAlign: 'center', color: colors.textMuted, marginTop: 16, marginHorizontal: 16 },
+  });
