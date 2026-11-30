@@ -1,6 +1,11 @@
-// Esquiador que fa servir l'app. Encara no hi ha login: per a la demo és sempre el mateix
-// (el skier_001 del seed del rànquing). Quan hi hagi login, només caldrà canviar aquest fitxer.
-export const currentSkier = {
-  id: 'skier_001',
+import type { SkierProfile } from './api/skiers';
+
+// Esquiador inicial per a la demo (coincideix amb el seed de MongoDB).
+// La sessió activa real es gestiona des de src/context/AuthContext.tsx amb login i registre.
+export const DEFAULT_DEMO_SKIER: SkierProfile = {
+  skierId: 'skier_001',
   name: 'Marc Soler',
+  email: 'marc@snownow.cat',
+  level: 'advanced',
+  isDemo: true,
 };
