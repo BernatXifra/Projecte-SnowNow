@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -161,7 +162,16 @@ export default function EstacionsScreen() {
                 : 'Encara no hi ha estacions registrades.'}
             </Text>
           }
-          renderItem={({ item }) => <ResortCard resort={item} />}
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => router.push({ pathname: '/estacio/[id]', params: { id: item._id } })}
+              style={({ pressed }) => pressed && { opacity: 0.7 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Veure ${item.name}`}
+            >
+              <ResortCard resort={item} />
+            </Pressable>
+          )}
         />
       )}
     </View>
