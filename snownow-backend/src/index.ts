@@ -6,6 +6,7 @@ import cors from 'cors';
 import resortRoutes from './routes/resortRoutes.js';
 import skierRoutes from './routes/skierRoutes.js';
 import skierSessionRoutes from './routes/skierSessionRoutes.js';
+import slopeRoutes from './routes/slopeRoutes.js';
 import rentalRoutes from './routes/rentalRoutes.js';
 
 dotenv.config();
@@ -22,6 +23,7 @@ app.use('/api/resorts', resortRoutes);
 app.use('/api/skiers', skierRoutes);
 app.use('/api/skier-sessions', skierSessionRoutes);
 app.use('/api/rentals', rentalRoutes);
+app.use('/api/slopes', slopeRoutes);
 
 // Ruta de prova de salut
 app.get('/api/health', (req, res) => {
