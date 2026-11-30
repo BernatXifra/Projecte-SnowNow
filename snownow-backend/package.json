@@ -7,7 +7,8 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "tsx watch src/index.ts",
     "seed:skier": "tsx src/scripts/seedSkierSessions.ts",
-    "seed:rental": "tsx src/scripts/seedRentalInventory.ts"
+    "seed:rental": "tsx src/scripts/seedRentalInventory.ts",
+    "seed:slopes": "tsx src/scripts/seedSlopes.ts"
   },
   "keywords": [],
   "type": "commonjs",
