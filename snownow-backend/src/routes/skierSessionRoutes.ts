@@ -1,12 +1,34 @@
 import { Router, Request, Response } from 'express';
+import { Resort } from '../models/Resort.js';
+import { Skier } from '../models/Skier.js';
 import { SkierSession } from '../models/SkierSession.js';
 
 const router = Router();
 
+function parseDayRange(dateParam: string): { startOfDay: Date; endOfDay: Date } | null {
+  const trimmed = dateParam.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const startOfDay = new Date(`${trimmed}T00:00:00.000Z`);
+    const endOfDay = new Date(`${trimmed}T23:59:59.999Z`);
+    if (Number.isFinite(startOfDay.getTime())) {
+      return { startOfDay, endOfDay };
+    }
+    return null;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!Number.isFinite(parsed.getTime())) return null;
+  const isoDay = parsed.toISOString().slice(0, 10);
+  return {
+    startOfDay: new Date(`${isoDay}T00:00:00.000Z`),
+    endOfDay: new Date(`${isoDay}T23:59:59.999Z`),
+  };
+}
+
 /**
  * 1. GET /api/skier-sessions/leaderboard
  * Utilitza l'AGGREGATION FRAMEWORK de MongoDB per calcular el rànquing d'esquiadors.
- * Permet filtrar per data, estació i ordenar per velocitat màxima o distància acumulada.
+ * Permet filtrar per data, estació i ordenar per velocitat màxima, distància o desnivell.
  */
 router.get('/leaderboard', async (req: Request, res: Response) => {
   try {
@@ -14,15 +36,19 @@ router.get('/leaderboard', async (req: Request, res: Response) => {
 
     const matchStage: Record<string, any> = {};
 
-    if (resortId) {
-      matchStage.resortId = String(resortId);
+    if (resortId && String(resortId).trim()) {
+      matchStage.resortId = String(resortId).trim();
     }
 
-    if (date) {
-      const targetDate = new Date(String(date));
-      const startOfDay = new Date(targetDate.setHours(0, 0, 0, 0));
-      const endOfDay = new Date(targetDate.setHours(23, 59, 59, 999));
-      matchStage.date = { $gte: startOfDay, $lte: endOfDay };
+    if (date && String(date).trim()) {
+      const range = parseDayRange(String(date));
+      if (!range) {
+        return res.status(400).json({
+          success: false,
+          error: 'Format de data invàlid. Utilitza AAAA-MM-DD.',
+        });
+      }
+      matchStage.date = { $gte: range.startOfDay, $lte: range.endOfDay };
     }
 
     // Determinem el camp principal d'ordenació segons la mètrica
@@ -80,6 +106,7 @@ router.get('/leaderboard', async (req: Request, res: Response) => {
       success: true,
       metric,
       resortId: resortId || 'all',
+      date: date || 'all',
       count: rankedLeaderboard.length,
       data: rankedLeaderboard,
     });
@@ -97,7 +124,7 @@ router.get('/nearby', async (req: Request, res: Response) => {
   try {
     const { lng, lat, maxDistance = '5000' } = req.query;
 
-    if (!lng || !lat) {
+    if (lng === undefined || lat === undefined) {
       return res.status(400).json({
         success: false,
         error: 'Cal especificar la longitud (lng) i latitud (lat) numèriques.',
@@ -107,6 +134,17 @@ router.get('/nearby', async (req: Request, res: Response) => {
     const longitude = parseFloat(String(lng));
     const latitude = parseFloat(String(lat));
     const distanceInMeters = parseFloat(String(maxDistance));
+
+    if (
+      !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+      !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      !Number.isFinite(distanceInMeters) || distanceInMeters <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Les coordenades (lng, lat) o maxDistance no són vàlides.',
+      });
+    }
 
     // Consulta Geoespacial MongoDB ($near requereix índex 2dsphere)
     const nearbySessions = await SkierSession.find({
@@ -120,7 +158,7 @@ router.get('/nearby', async (req: Request, res: Response) => {
         },
       },
     })
-      .select('skierId skierName resortName startLocation topSpeedKmh totalDistanceMeters date')
+      .select('skierId skierName resortId resortName startLocation topSpeedKmh totalDistanceMeters verticalDropMeters durationSeconds date')
       .limit(20);
 
     res.json({
@@ -232,19 +270,35 @@ router.get('/stats/:skierId', async (req: Request, res: Response) => {
  */
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const sessionData = req.body;
+    const sessionData = { ...(req.body ?? {}) };
+
+    if (
+      !sessionData.trajectory ||
+      !Array.isArray(sessionData.trajectory.coordinates) ||
+      sessionData.trajectory.coordinates.length < 2
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Cal una trajectòria GeoJSON LineString amb almenys 2 punts.',
+      });
+    }
 
     // Si no s'especifica startLocation però hi ha trajectory, l'obtenim del primer punt
-    if (
-      (!sessionData.startLocation || !sessionData.startLocation.coordinates) &&
-      sessionData.trajectory &&
-      sessionData.trajectory.coordinates &&
-      sessionData.trajectory.coordinates.length > 0
-    ) {
+    if (!sessionData.startLocation || !sessionData.startLocation.coordinates) {
       sessionData.startLocation = {
         type: 'Point',
         coordinates: sessionData.trajectory.coordinates[0],
       };
+    }
+
+    // Resolem skierName i resortName des de la BD si s'han omès
+    if (!sessionData.skierName && sessionData.skierId) {
+      const skier = await Skier.findOne({ skierId: String(sessionData.skierId).trim() }).select('name').lean();
+      if (skier) sessionData.skierName = skier.name;
+    }
+    if (!sessionData.resortName && sessionData.resortId && /^[0-9a-f]{24}$/i.test(String(sessionData.resortId))) {
+      const resort = await Resort.findById(sessionData.resortId).select('name').lean();
+      if (resort) sessionData.resortName = resort.name;
     }
 
     const session = new SkierSession(sessionData);
@@ -254,6 +308,7 @@ router.post('/', async (req: Request, res: Response) => {
       success: true,
       message: 'Sessió enregistrada correctament',
       sessionId: session._id,
+      data: session,
     });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -278,12 +333,20 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 /**
  * 7. GET /api/skier-sessions
- * Llista les darreres sessions enregistrades.
+ * Llista les darreres sessions enregistrades (filtrable per skierId i resortId).
  */
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const limit = parseInt(String(req.query.limit || '15'), 10);
-    const sessions = await SkierSession.find()
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '15'), 10) || 15));
+    const filter: Record<string, string> = {};
+    if (req.query.skierId && String(req.query.skierId).trim()) {
+      filter.skierId = String(req.query.skierId).trim();
+    }
+    if (req.query.resortId && String(req.query.resortId).trim()) {
+      filter.resortId = String(req.query.resortId).trim();
+    }
+
+    const sessions = await SkierSession.find(filter)
       .select('-trackPoints') // Ometem el detall de telemetria massiva al llistat general
       .sort({ date: -1 })
       .limit(limit);

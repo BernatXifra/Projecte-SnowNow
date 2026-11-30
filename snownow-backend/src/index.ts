@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 
 import resortRoutes from './routes/resortRoutes.js';
+import skierRoutes from './routes/skierRoutes.js';
 import skierSessionRoutes from './routes/skierSessionRoutes.js';
 import rentalRoutes from './routes/rentalRoutes.js';
 
@@ -18,6 +19,7 @@ app.use(express.json());
 
 // Rutes de l'API
 app.use('/api/resorts', resortRoutes);
+app.use('/api/skiers', skierRoutes);
 app.use('/api/skier-sessions', skierSessionRoutes);
 app.use('/api/rentals', rentalRoutes);
 

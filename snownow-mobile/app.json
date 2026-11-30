@@ -7,7 +7,15 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "SnowNow necessita accés a la ubicació per gravar les teves baixades i mostrar esquiadors propers.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
     ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
