@@ -16,6 +16,23 @@ export interface LeaderboardEntry {
   lastSession: string;
 }
 
+// Resum històric d'un esquiador (agregació a GET /api/skier-sessions/stats/:skierId).
+// Si l'esquiador encara no té sessions, el backend respon 404.
+export interface SkierStats {
+  skierId: string;
+  skierName: string;
+  totalSessions: number;
+  overallMaxSpeedKmh: number;
+  totalDistanceKm: number;
+  totalVerticalDropMeters: number;
+  totalHours: number;
+  resortsVisited: string[];
+}
+
+export function getSkierStats(skierId: string) {
+  return apiGet<SkierStats>(`/api/skier-sessions/stats/${encodeURIComponent(skierId)}`);
+}
+
 export function getLeaderboard(metric: LeaderboardMetric, limit = 20) {
   return apiGet<LeaderboardEntry[]>(
     `/api/skier-sessions/leaderboard?metric=${metric}&limit=${limit}`

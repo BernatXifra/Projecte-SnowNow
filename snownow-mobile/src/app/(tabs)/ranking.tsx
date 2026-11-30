@@ -8,7 +8,16 @@ import {
   Text,
   View,
 } from 'react-native';
-import { getLeaderboard, LeaderboardEntry, LeaderboardMetric } from '../../api/telemetry';
+import { ApiError } from '../../api/client';
+import {
+  getLeaderboard,
+  getSkierStats,
+  LeaderboardEntry,
+  LeaderboardMetric,
+  SkierStats,
+} from '../../api/telemetry';
+import { MyStatsCard } from '../../components/MyStatsCard';
+import { currentSkier } from '../../session';
 import { Palette, useTheme } from '../../theme';
 
 // Cada mètrica del backend amb l'etiqueta i com es mostra el seu valor
@@ -29,6 +38,27 @@ export default function RankingScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [stats, setStats] = useState<SkierStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsNote, setStatsNote] = useState<string | null>(null);
+
+  // Estadístiques pròpies: un 404 vol dir "encara cap sessió", no és un error
+  const loadStats = useCallback(async () => {
+    try {
+      setStats(await getSkierStats(currentSkier.id));
+      setStatsNote(null);
+    } catch (e) {
+      setStats(null);
+      setStatsNote(e instanceof ApiError && e.status === 404 ? null : 'No s’han pogut carregar.');
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
   const load = useCallback(async () => {
     try {
       setError(null);
@@ -46,7 +76,7 @@ export default function RankingScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load();
+    await Promise.all([load(), loadStats()]);
     setRefreshing(false);
   };
 
@@ -85,11 +115,15 @@ export default function RankingScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
           }
+          ListHeaderComponent={
+            <MyStatsCard name={currentSkier.name} stats={stats} loading={statsLoading} note={statsNote} />
+          }
           ListEmptyComponent={<Text style={styles.empty}>Encara no hi ha sessions registrades.</Text>}
           renderItem={({ item }) => {
             const medal = medalColors[item.rank - 1];
+            const isMe = item.skierId === currentSkier.id;
             return (
-            <View style={styles.row}>
+            <View style={[styles.row, isMe && styles.rowMe]}>
               {/* Del 4t en endavant no hi ha medalla: fons suau i text normal perquè es llegeixi */}
               <View style={[styles.rank, { backgroundColor: medal ?? colors.chip }]}>
                 <Text style={[styles.rankText, { color: medal ? '#FFFFFF' : colors.text }]}>
@@ -97,7 +131,10 @@ export default function RankingScreen() {
                 </Text>
               </View>
               <View style={styles.info}>
-                <Text style={styles.name}>{item.skierName}</Text>
+                <Text style={styles.name}>
+                  {item.skierName}
+                  {isMe ? <Text style={styles.me}>  · Tu</Text> : null}
+                </Text>
                 <Text style={styles.resort}>
                   {item.resortName} · {item.sessionsCount} sessions
                 </Text>
@@ -141,6 +178,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.cardBorder,
   },
+  rowMe: { borderColor: colors.primary, borderWidth: 2 },
+  me: { fontSize: 13, fontWeight: '700', color: colors.primary },
   rank: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   rankText: { fontWeight: '700' },
   info: { flex: 1, marginHorizontal: 12 },
