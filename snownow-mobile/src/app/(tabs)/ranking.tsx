@@ -17,6 +17,7 @@ import {
   SkierStats,
 } from '../../api/telemetry';
 import { MyStatsCard } from '../../components/MyStatsCard';
+import { NearbyCard } from '../../components/NearbyCard';
 import { currentSkier } from '../../session';
 import { Palette, useTheme } from '../../theme';
 
@@ -116,7 +117,10 @@ export default function RankingScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
           }
           ListHeaderComponent={
-            <MyStatsCard name={currentSkier.name} stats={stats} loading={statsLoading} note={statsNote} />
+            <>
+              <MyStatsCard name={currentSkier.name} stats={stats} loading={statsLoading} note={statsNote} />
+              <NearbyCard />
+            </>
           }
           ListEmptyComponent={<Text style={styles.empty}>Encara no hi ha sessions registrades.</Text>}
           renderItem={({ item }) => {

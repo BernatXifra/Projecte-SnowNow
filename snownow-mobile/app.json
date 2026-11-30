@@ -7,7 +7,13 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SnowNow fa servir la teva ubicació per trobar esquiadors a prop teu."
+        }
+      ]
     ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
