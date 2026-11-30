@@ -169,18 +169,52 @@ anul·lades. L'app demana `limit=100` i mostra només les `confirmed`.
 
 ## Mòdul 1 · Pistes en temps real (WebSockets) ⏳
 
-L'app encara no té aquesta pantalla, però per començar amb bon peu suposarà això:
+La pantalla de Pistes de l'app **ja està feta** amb aquest contracte
+(`snownow-mobile/src/api/slopes.ts` i `src/hooks/useSlopesLive.ts`). Mentre `GET /api/slopes`
+respongui 404, l'app mostra "Encara no disponible".
+
+### 10. Document de `slopes_and_lifts` ⏳
+
+Pistes i remuntadors a la mateixa col·lecció, distingits per `type`:
+
+```json
+{ "_id": "...", "resortId": "6aff0ca582d5ecf3fdfe5adb", "type": "slope", "name": "Pista Llarga",
+  "difficulty": "red", "status": "open", "updatedAt": "2026-11-30T09:15:00.000Z" }
+
+{ "_id": "...", "resortId": "6aff0ca582d5ecf3fdfe5adb", "type": "lift", "name": "Telecabina Cadí",
+  "waitMinutes": 5, "status": "open", "updatedAt": "2026-11-30T09:15:00.000Z" }
+```
+
+- `type`: `"slope"` (pista) o `"lift"` (remuntador).
+- `status`: `"open"` o `"closed"`.
+- `difficulty` (només pistes): `"green"`, `"blue"`, `"red"`, `"black"`, igual que a Estacions.
+- `waitMinutes` (només remuntadors): minuts de cua, un número.
+- `resortId`: l'`_id` de MongoDB de l'estació.
+
+### 11. Estat inicial: `GET /api/slopes?resortId=...` ⏳
+
+`{ "success": true, "data": [ ...documents del punt 10... ] }`, totes les pistes i
+remuntadors de l'estació. Si l'estació no en té, `data: []` (no un 404).
+
+### 12. Canvis en directe: WebSocket `ws://<IP>:5000/ws/slopes` ⏳
 
 - **WebSocket estàndard** (llibreria `ws` al backend, al mateix port que Express), no Socket.IO.
   React Native ja porta WebSocket i així no cal instal·lar res al mòbil.
-- Adreça: `ws://<IP>:5000/ws/slopes`
-- Cada canvi d'una pista o remuntador envia un missatge JSON:
+- Cada canvi que detecti el **Change Stream** de `slopes_and_lifts` s'envia a tots els
+  clients connectats com a:
 
 ```json
-{ "type": "slope.updated", "data": { "_id": "...", "resortId": "6aff0ca582d5ecf3fdfe5adb", "...": "el document sencer de slopes_and_lifts" } }
+{ "type": "slope.updated", "data": { "...": "el document sencer actualitzat (punt 10)" } }
 ```
 
-- Per carregar l'estat inicial, una ruta REST normal: `GET /api/slopes?resortId=...`, que
-  retorna `{ "success": true, "data": [ ...pistes i remuntadors... ] }`.
+- `data` ha de ser el **document sencer** (amb `fullDocument: "updateLookup"` al Change Stream),
+  no només els camps canviats. L'app el substitueix pel que tenia, o l'afegeix si és nou.
+- L'app ignora els missatges d'altres estacions (compara `resortId`), així que el backend
+  pot enviar-los tots a tothom.
+- Si la connexió cau, l'app es reconnecta sola i torna a demanar l'estat inicial.
 
-Els camps de cada pista/remuntador els concretarem quan es faci la pantalla.
+### 13. Tauler d'administració ⏳ (encara no a l'app)
+
+Per obrir/tancar pistes o canviar la cua, l'app suposarà
+`PATCH /api/slopes/:id` amb `{ "status": "closed" }` o `{ "waitMinutes": 10 }`,
+que retorna el document actualitzat. El canvi arribarà a tots els mòbils pel WebSocket.
