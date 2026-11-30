@@ -1,0 +1,5 @@
+# Fitxers de snownow-backend que no han d'entrar a la imatge
+node_modules
+.env
+.env*
+npm-debug.log*
