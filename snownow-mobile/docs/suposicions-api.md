@@ -25,10 +25,12 @@ Encara no hi ha login. L'app fa servir sempre el mateix esquiador, el del seed d
 ## Per a tots · Identificador d'estació
 
 `resortId` a tots els mòduls és **l'`_id` de MongoDB de l'estació** de la col·lecció `resorts`,
-en text (24 caràcters). Per exemple `"6b09c9a8b2d1aaae38d3c6fd"` per a La Molina.
+en text (24 caràcters). Per exemple `"6aff0ca582d5ecf3fdfe5adb"` per a La Molina.
 
 - ✅ Lloguer: ja ho fa (PR #6).
 - ⏳ Rànquing: el seed de sessions encara fa servir `"baqueira-beret"`, `"grandvalira"`...
+  A més, ara mateix **no hi ha cap sessió** a la base de dades (el rànquing de l'app surt buit):
+  cal executar `npm run seed:skier` (millor després de canviar-hi els `resortId` per `_id`).
 - ⏳ Pistes: quan es faci, també amb l'`_id`.
 
 ---
@@ -79,7 +81,7 @@ GET /api/resorts/search?difficulty=red
 ### 5. Detall d'una estació: `GET /api/resorts/:id` ⏳
 
 ```
-GET /api/resorts/6b09c9a8b2d1aaae38d3c6fd
+GET /api/resorts/6aff0ca582d5ecf3fdfe5adb
 ```
 
 Resposta:
@@ -94,7 +96,7 @@ Si no existeix: `404` amb `{ "success": false, "error": "Estació no trobada" }`
 
 ```json
 {
-  "_id": "6b09c9a8b2d1aaae38d3c6fd",
+  "_id": "6aff0ca582d5ecf3fdfe5adb",
   "name": "La Molina",
   "country": "Espanya",
   "region": "Cerdanya",
@@ -109,6 +111,17 @@ Si no existeix: `404` amb `{ "success": false, "error": "Estació no trobada" }`
 ```
 
 Els valors de `slopes`, `snowType`, `visibility` i `services` d'aquest exemple són inventats.
+
+### 7b. Cerca amb paraules a mitges ⏳
+
+Ara la cerca (`$text`) només troba **paraules senceres**: `q=Grandvalira` troba l'estació, però
+`q=Grand`, `q=Grandvalir` o `q=Grand Valira` no troben res. Com que l'app busca mentre l'usuari
+escriu, sembla que la cerca no funcioni.
+
+L'app suposa que la mateixa ruta `GET /api/resorts/search?q=...` també troba coincidències
+parcials del **nom**, sense distingir majúscules ni accents. Una manera de fer-ho sense perdre
+l'índex de text: si `$text` no troba res, tornar a buscar amb
+`{ name: { $regex: <text escapat>, $options: "i" } }`. La resposta, igual que ara.
 
 ### Pendent de confirmar
 
@@ -147,8 +160,10 @@ anul·lades. L'app demana `limit=100` i mostra només les `confirmed`.
 
 ### Pendent
 
-- ⏳ **Material a la base de dades**: cal executar `npm run seed:rental` (8 peces per estació).
-  Fins llavors el catàleg de l'app surt buit.
+- ⏳ **Material a la base de dades**: ara només La Molina té material (les 8 peces de prova).
+  Baqueira Beret, Grandvalira, Masella i Vall de Núria tenen 0 peces, segurament perquè es
+  van crear després d'executar el seed. Cal tornar a executar `npm run seed:rental`
+  (no duplica res: només afegeix el que falta).
 
 ---
 
@@ -162,7 +177,7 @@ L'app encara no té aquesta pantalla, però per començar amb bon peu suposarà 
 - Cada canvi d'una pista o remuntador envia un missatge JSON:
 
 ```json
-{ "type": "slope.updated", "data": { "_id": "...", "resortId": "6b09c9a8b2d1aaae38d3c6fd", "...": "el document sencer de slopes_and_lifts" } }
+{ "type": "slope.updated", "data": { "_id": "...", "resortId": "6aff0ca582d5ecf3fdfe5adb", "...": "el document sencer de slopes_and_lifts" } }
 ```
 
 - Per carregar l'estat inicial, una ruta REST normal: `GET /api/slopes?resortId=...`, que

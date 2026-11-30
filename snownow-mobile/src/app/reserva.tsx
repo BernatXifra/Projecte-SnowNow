@@ -1,19 +1,38 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { createReservation, RentalCategory, reservationItem, ReservationResult } from '../api/rentals';
+import { ApiError } from '../api/client';
+import {
+  createReservation,
+  getInventory,
+  RentalCategory,
+  RentalItem,
+  reservationItem,
+  ReservationResult,
+} from '../api/rentals';
 import { categoryLabels, categoryOrder, itemDetail, itemTitle, measurementInfo } from '../components/rentalLabels';
 import { currentSkier } from '../session';
 import { Palette, useTheme } from '../theme';
 import { addDays, dayFromToday, formatDay } from '../utils/dates';
 
-const startOptions = [
-  { label: 'Avui', offset: 0 },
-  { label: 'Demà', offset: 1 },
-  { label: 'Passat demà', offset: 2 },
-];
+// Es pot recollir el material qualsevol dels propers 7 dies
+const START_DAYS = 7;
+const startOptions = Array.from({ length: START_DAYS }, (_, offset) => ({
+  offset,
+  label: offset === 0 ? 'Avui' : offset === 1 ? 'Demà' : formatDay(dayFromToday(offset)),
+}));
 const MAX_DAYS = 14;
+
+// "de 145 a 170 cm i de 170 a 195 cm" (rangs de talla diferents de les peces de l'estació)
+function rangesText(items: RentalItem[], unit: string) {
+  const ranges = [...new Set(items.map((i) => `${i.fit.min}-${i.fit.max}`))]
+    .map((r) => r.split('-').map(Number))
+    .sort((a, b) => a[0] - b[0])
+    .map(([min, max]) => `de ${min} a ${max}`);
+  const joined = ranges.length > 1 ? `${ranges.slice(0, -1).join(', ')} i ${ranges.at(-1)}` : ranges[0];
+  return `${joined} ${unit}`;
+}
 
 const isCategory = (value: unknown): value is RentalCategory =>
   typeof value === 'string' && (categoryOrder as string[]).includes(value);
@@ -31,6 +50,19 @@ export default function ReservaScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReservationResult | null>(null);
+  // Peces d'aquesta estació i categoria, per dir quines mides hi ha abans de reservar
+  const [available, setAvailable] = useState<RentalItem[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setAvailable(null);
+    getInventory(params.resortId, category)
+      .then((items) => !cancelled && setAvailable(items))
+      .catch(() => !cancelled && setAvailable(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [params.resortId, category]);
 
   const info = measurementInfo[category];
   const measurement = Number(measurementText.replace(',', '.'));
@@ -38,8 +70,13 @@ export default function ReservaScreen() {
   const startDate = dayFromToday(startOffset);
   const endDate = addDays(startDate, days); // dia de retorn
 
+  const noStock = available !== null && available.length === 0;
+  const fits = available?.some((i) => measurement >= i.fit.min && measurement <= i.fit.max) ?? true;
+  const sizeWarning = validMeasurement && available && available.length > 0 && !fits;
+  const canSubmit = validMeasurement && !noStock && !sizeWarning && !submitting;
+
   const submit = async () => {
-    if (!validMeasurement || !params.resortId) return;
+    if (!canSubmit || !params.resortId) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -53,7 +90,14 @@ export default function ReservaScreen() {
       });
       setResult(reservation);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // Si la mida encaixa i torna 409, és que les peces de la teva talla ja estan reservades
+      setError(
+        e instanceof ApiError && e.status === 409
+          ? 'Les peces de la teva mida ja estan reservades aquests dies. Prova amb altres dates.'
+          : e instanceof Error
+            ? e.message
+            : String(e)
+      );
     } finally {
       setSubmitting(false);
     }
@@ -118,12 +162,27 @@ export default function ReservaScreen() {
           />
           <Text style={styles.unit}>{info.unit}</Text>
         </View>
-        <Text style={styles.hint}>Amb aquesta mida et triem una peça que et vagi bé.</Text>
+        {noStock ? (
+          <Text style={styles.warning}>
+            Aquesta estació encara no té {categoryLabels[category].toLowerCase()} de lloguer.
+          </Text>
+        ) : sizeWarning ? (
+          <Text style={styles.warning}>
+            Cap peça d'aquesta estació és de la teva mida. Hi ha {categoryLabels[category].toLowerCase()} per a{' '}
+            {info.short} {rangesText(available!, info.unit)}.
+          </Text>
+        ) : available && available.length > 0 ? (
+          <Text style={styles.hint}>
+            Aquí hi ha {categoryLabels[category].toLowerCase()} per a {info.short} {rangesText(available, info.unit)}.
+          </Text>
+        ) : (
+          <Text style={styles.hint}>Amb aquesta mida et triem una peça que et vagi bé.</Text>
+        )}
       </View>
 
       <View style={styles.field}>
         <Text style={styles.label}>Quan la recolliràs?</Text>
-        <View style={styles.chips}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {startOptions.map((option) => {
             const active = option.offset === startOffset;
             return (
@@ -138,7 +197,7 @@ export default function ReservaScreen() {
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
 
       <View style={styles.field}>
@@ -173,8 +232,8 @@ export default function ReservaScreen() {
 
       <Pressable
         onPress={submit}
-        disabled={!validMeasurement || submitting}
-        style={[styles.cta, (!validMeasurement || submitting) && styles.disabled]}
+        disabled={!canSubmit}
+        style={[styles.cta, !canSubmit && styles.disabled]}
         accessibilityRole="button"
       >
         {submitting ? (
@@ -195,6 +254,7 @@ const makeStyles = (colors: Palette) =>
     field: { gap: 8 },
     label: { fontSize: 15, fontWeight: '700', color: colors.text },
     hint: { fontSize: 13, color: colors.textMuted },
+    warning: { fontSize: 13, color: colors.danger },
     segmented: { flexDirection: 'row', padding: 4, borderRadius: 10, backgroundColor: colors.chip },
     segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
     segmentActive: { backgroundColor: colors.card },
