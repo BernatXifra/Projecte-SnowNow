@@ -1,0 +1,189 @@
+<!doctype html>
+<!--
+  MÒDUL 1 · Panell de l'operari de l'estació
+  Servit pel backend a /operari (opcional: ?resortId=<_id>).
+  Obre/tanca pistes i remuntadors amb PATCH /api/slopes/:id. El canvi es guarda a MongoDB i el
+  Change Stream l'envia a tots els mòbils i al mapa. Aquest panell també escolta el WebSocket,
+  així que si dues persones el tenen obert, tots dos veuen els canvis de l'altre.
+-->
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnowNow · Operari</title>
+<style>
+  :root { --bg:#f4f6f9; --card:#fff; --ink:#14202e; --muted:#5d6b7a; --line:#e3e8ee; --accent:#1d5fd1; --ok:#1f9d55; --ko:#d62f2f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b1220; --card:#111a2b; --ink:#e6edf6; --muted:#9aa8b8; --line:#26324a; --accent:#5b8cff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 16px 8px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0 0 8px; display:flex; align-items:center; gap:8px; }
+  .live { font-size:12px; font-weight:600; color:var(--muted); margin-left:auto; display:inline-flex; align-items:center; gap:5px; }
+  .live::before { content:""; width:8px; height:8px; border-radius:50%; background:#9aa3ae; }
+  .live.on { color:var(--ok); } .live.on::before { background:var(--ok); }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  select, input[type=search] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); width:100%; }
+  .tabs { display:flex; gap:6px; margin-top:8px; }
+  .tabs button { flex:1; font:inherit; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--muted); cursor:pointer; }
+  .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .stats { font-size:13px; color:var(--muted); margin-top:8px; }
+  main { padding:8px 16px 40px; max-width:720px; margin:0 auto; }
+  .item { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  .item.flash { animation:flash 1.2s; }
+  @keyframes flash { from { box-shadow:0 0 0 3px #f5c542; } }
+  .dot { width:14px; height:14px; border-radius:50%; flex:none; border:2px solid var(--card); box-shadow:0 0 0 1px #0003; }
+  .nm { flex:1; min-width:0; }
+  .nm b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  .nm small { color:var(--muted); }
+  .wait { display:flex; align-items:center; gap:4px; }
+  .wait button { width:30px; height:30px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; cursor:pointer; }
+  .wait span { min-width:44px; text-align:center; font-weight:700; font-variant-numeric:tabular-nums; }
+  .sw { position:relative; width:50px; height:30px; flex:none; }
+  .sw input { opacity:0; width:0; height:0; }
+  .sw span { position:absolute; inset:0; background:var(--ko); border-radius:15px; transition:.2s; cursor:pointer; }
+  .sw span::before { content:""; position:absolute; left:3px; top:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:.2s; }
+  .sw input:checked + span { background:var(--ok); }
+  .sw input:checked + span::before { transform:translateX(20px); }
+  .sw input:disabled + span { opacity:.5; }
+  .empty { color:var(--muted); text-align:center; padding:30px 0; }
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#14202e; color:#fff; padding:10px 14px; border-radius:10px; font-size:14px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛠️ Panell de l'operari <span class="live" id="live">Connectant</span></h1>
+  <select id="resort" aria-label="Estació"></select>
+  <div class="row"><input type="search" id="q" placeholder="Busca per nom..."></div>
+  <div class="tabs" id="tabs"><button data-t="lift" class="on">Remuntadors</button><button data-t="slope">Pistes</button></div>
+  <div class="stats" id="stats"></div>
+</header>
+<main id="list"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var DIF = { green:'#1f9d55', blue:'#1d5fd1', red:'#d62f2f', black:'#111' };
+  var DIF_NAME = { green:'Verda', blue:'Blava', red:'Vermella', black:'Negra' };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+  var items = new Map(), tab = 'lift', resortId = null, socket = null;
+
+  function toast(text) { var t = $('toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { t.style.display = 'none'; }, 2500); }
+
+  fetch('/api/resorts/search?limit=100').then(function (r) { return r.json(); }).then(function (body) {
+    var list = body.data || [];
+    list.forEach(function (r) { $('resort').add(new Option(r.name, r._id)); });
+    var wanted = new URLSearchParams(location.search).get('resortId');
+    $('resort').value = list.some(function (r) { return r._id === wanted; }) ? wanted : (list[0] && list[0]._id) || '';
+    if ($('resort').value) load($('resort').value);
+  });
+  $('resort').onchange = function () { load($('resort').value); };
+  $('q').oninput = render;
+  $('tabs').onclick = function (e) {
+    var t = e.target.dataset && e.target.dataset.t; if (!t) return;
+    tab = t;
+    Array.prototype.forEach.call($('tabs').children, function (b) { b.classList.toggle('on', b === e.target); });
+    render();
+  };
+
+  function load(id) {
+    resortId = id; items.clear(); $('list').innerHTML = '<p class="empty">Carregant...</p>';
+    fetch('/api/slopes?resortId=' + id).then(function (r) { return r.json(); }).then(function (body) {
+      if (id !== resortId) return;
+      (body.data || []).forEach(function (d) { items.set(d._id, d); });
+      render(); connect();
+    });
+  }
+
+  // Temps real: si algú altre (o el simulador) canvia alguna cosa, aquí també s'actualitza
+  function connect() {
+    if (socket) { socket.onclose = null; socket.close(); }
+    var ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws/slopes?resortId=' + resortId);
+    socket = ws;
+    ws.onopen = function () { $('live').textContent = 'En directe'; $('live').className = 'live on'; };
+    ws.onclose = function () { if (socket !== ws) return; $('live').textContent = 'Reconnectant'; $('live').className = 'live'; setTimeout(function () { if (socket === ws) load(resortId); }, 3000); };
+    ws.onmessage = function (e) {
+      var msg; try { msg = JSON.parse(e.data); } catch (err) { return; }
+      if (msg.type !== 'slope.updated' || !msg.data || msg.data.resortId !== resortId) return;
+      var before = items.get(msg.data._id);
+      items.set(msg.data._id, msg.data);
+      updateRow(msg.data, before && before.status !== msg.data.status);
+      renderStats();
+    };
+  }
+
+  function rowHtml(d) {
+    var open = d.status === 'open';
+    var color = d.type === 'slope' ? (DIF[d.difficulty] || '#6b7a8f') : '#14202e';
+    var sub = d.type === 'slope'
+      ? (DIF_NAME[d.difficulty] || '') + ' · ' + (d.lengthMeters || 0) + ' m' + (open ? ' · ' + Math.round((d.occupancy || 0) * 100) + '% ocupada' : '')
+      : (open ? (d.queueLength || 0) + ' persones a la cua' : 'Tancat');
+    var wait = d.type === 'lift'
+      ? '<div class="wait"><button data-act="w-" ' + (open ? '' : 'disabled') + '>−</button><span>' + (open ? (d.waitMinutes || 0) + '′' : '—') + '</span><button data-act="w+" ' + (open ? '' : 'disabled') + '>+</button></div>'
+      : '';
+    return '<span class="dot" style="background:' + color + '"></span>' +
+      '<div class="nm"><b>' + esc(d.name) + '</b><small>' + sub + '</small></div>' + wait +
+      '<label class="sw" title="' + (open ? 'Tancar' : 'Obrir') + '"><input type="checkbox" data-act="toggle" ' + (open ? 'checked' : '') + '><span></span></label>';
+  }
+
+  function render() {
+    var q = $('q').value.trim().toLowerCase();
+    var list = Array.from(items.values())
+      .filter(function (d) { return d.type === tab && (!q || d.name.toLowerCase().indexOf(q) >= 0); })
+      .sort(function (a, b) { return a.name.localeCompare(b.name); });
+    $('list').innerHTML = list.length ? '' : '<p class="empty">No hi ha resultats.</p>';
+    list.forEach(function (d) {
+      var el = document.createElement('div');
+      el.className = 'item'; el.id = 'i' + d._id; el.dataset.status = d.status; el.innerHTML = rowHtml(d);
+      $('list').appendChild(el);
+    });
+    renderStats();
+  }
+
+  function updateRow(d, flash) {
+    var el = document.getElementById('i' + d._id);
+    if (!el) return;
+    if (el.dataset.status === d.status && !flash) {
+      // Mateix estat (p. ex. només ha canviat la cua): actualitzem el text sense refer els botons
+      var tmp = document.createElement('div'); tmp.innerHTML = rowHtml(d);
+      el.querySelector('small').textContent = tmp.querySelector('small').textContent;
+      var w = el.querySelector('.wait span'); if (w) w.textContent = tmp.querySelector('.wait span').textContent;
+      return;
+    }
+    el.dataset.status = d.status;
+    el.innerHTML = rowHtml(d);
+    if (flash) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  }
+
+  function renderStats() {
+    var s = 0, so = 0, l = 0, lo = 0;
+    items.forEach(function (d) { if (d.type === 'slope') { s++; if (d.status === 'open') so++; } else { l++; if (d.status === 'open') lo++; } });
+    $('stats').textContent = lo + '/' + l + ' remuntadors oberts · ' + so + '/' + s + ' trams de pista oberts';
+  }
+
+  // Accions: obrir/tancar i canviar l'espera → PATCH /api/slopes/:id
+  $('list').addEventListener('click', function (e) {
+    var act = e.target.dataset && e.target.dataset.act;
+    var row = e.target.closest('.item');
+    if (!act || !row) return;
+    var d = items.get(row.id.slice(1));
+    if (!d) return;
+    var body;
+    if (act === 'toggle') body = { status: e.target.checked ? 'open' : 'closed' };
+    else if (act === 'w+') body = { waitMinutes: Math.min(180, (d.waitMinutes || 0) + 5) };
+    else if (act === 'w-') body = { waitMinutes: Math.max(0, (d.waitMinutes || 0) - 5) };
+    else return;
+    if (act === 'toggle') e.target.disabled = true;
+    fetch('/api/slopes/' + d._id, { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res.success) throw new Error(res.error);
+        var prev = items.get(res.data._id); items.set(res.data._id, res.data); updateRow(res.data, prev && prev.status !== res.data.status); renderStats();
+        if (act === 'toggle') toast((res.data.status === 'open' ? '✅ Obert: ' : '⛔ Tancat: ') + res.data.name);
+      })
+      .catch(function (err) { toast('Error: ' + (err.message || 'no s\'ha pogut desar')); updateRow(d, true); });
+  });
+})();
+</script>
+</body>
+</html>

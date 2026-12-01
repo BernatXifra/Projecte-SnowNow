@@ -11,7 +11,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "SnowNow fa servir la teva ubicació per trobar esquiadors a prop teu."
+          "locationAlwaysAndWhenInUsePermission": "SnowNow necessita accés a la ubicació per gravar les teves baixades i mostrar esquiadors propers.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ]
     ],

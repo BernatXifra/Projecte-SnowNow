@@ -24,13 +24,14 @@ import {
 import { Resort, searchResorts } from '../../api/resorts';
 import { RentalItemCard } from '../../components/RentalItemCard';
 import { categoryLabels, categoryOrder, itemTitle } from '../../components/rentalLabels';
-import { currentSkier } from '../../session';
+import { useAuth } from '../../context/AuthContext';
 import { Palette, useTheme } from '../../theme';
 import { formatDay } from '../../utils/dates';
 
 export default function LloguerScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { skier } = useAuth();
 
   const [resorts, setResorts] = useState<Resort[]>([]);
   const [resortId, setResortId] = useState<string>();
@@ -65,8 +66,13 @@ export default function LloguerScreen() {
   }, [resortId, category]);
 
   const loadReservations = useCallback(async () => {
+    if (!skier) {
+      setReservations([]);
+      setReservationsNote(null);
+      return;
+    }
     try {
-      const all = await getSkierReservations(currentSkier.id);
+      const all = await getSkierReservations(skier.skierId);
       setReservations(all.filter((r) => r.reservation.status === 'confirmed'));
       setReservationsNote(null);
     } catch (e) {
@@ -76,7 +82,7 @@ export default function LloguerScreen() {
           : 'No s’han pogut carregar les teves reserves.'
       );
     }
-  }, []);
+  }, [skier]);
 
   useEffect(() => {
     loadResorts().catch((e) => {
@@ -128,6 +134,17 @@ export default function LloguerScreen() {
   };
 
   const openForm = () => {
+    if (!skier) {
+      Alert.alert(
+        'Cal identificar-se',
+        'Estàs en mode convidat. Inicia sessió per poder reservar material de lloguer.',
+        [
+          { text: 'Cancel·la', style: 'cancel' },
+          { text: 'Identificar-me', onPress: () => router.push('/login') },
+        ]
+      );
+      return;
+    }
     if (!resort) return;
     router.push({
       pathname: '/reserva',
@@ -182,7 +199,20 @@ export default function LloguerScreen() {
 
       <View style={styles.section}>
         <Text style={styles.cardTitle}>Les meves reserves</Text>
-        {reservationsNote ? (
+        {!skier ? (
+          <View style={styles.guestBox}>
+            <Text style={styles.note}>
+              Mode convidat: identifica’t per veure i gestionar les teves reserves.
+            </Text>
+            <Pressable
+              onPress={() => router.push('/login')}
+              style={styles.guestLoginBtn}
+              accessibilityRole="button"
+            >
+              <Text style={styles.guestLoginText}>Identificar-me</Text>
+            </Pressable>
+          </View>
+        ) : reservationsNote ? (
           <Text style={styles.note}>{reservationsNote}</Text>
         ) : reservations.length === 0 ? (
           <Text style={styles.note}>No tens cap reserva activa.</Text>
@@ -295,6 +325,15 @@ const makeStyles = (colors: Palette) =>
     reservationTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
     cancel: { color: colors.danger, fontWeight: '600' },
     note: { fontSize: 13, color: colors.textMuted },
+    guestBox: { gap: 8 },
+    guestLoginBtn: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 10,
+      backgroundColor: colors.primary,
+    },
+    guestLoginText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     loader: { marginTop: 24 },
     error: { color: colors.danger, textAlign: 'center', marginBottom: 12 },
