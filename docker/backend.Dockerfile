@@ -13,6 +13,8 @@ RUN npm install --no-audit --no-fund
 
 COPY tsconfig.json ./
 COPY src ./src
+# Pàgines del mòdul 1 que serveix Express: /mapa (mapa 3D) i /operari
+COPY public ./public
 
 ENV PORT=5000
 EXPOSE 5000
