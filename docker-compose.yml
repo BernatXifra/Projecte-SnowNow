@@ -1,4 +1,18 @@
 services:
+  # Backend de SnowNow (API REST + WebSocket de pistes + /mapa i /operari).
+  # Es connecta a MongoDB Atlas amb el MONGO_URI de snownow-backend/.env, que es llegeix
+  # en arrencar i no es copia dins la imatge.
+  # Ús: docker compose up --build backend
+  backend:
+    build:
+      context: ./snownow-backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: snownow-backend
+    env_file: ./snownow-backend/.env
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
   mongo:
     image: mongo:7.0
     container_name: snownow-mongo
