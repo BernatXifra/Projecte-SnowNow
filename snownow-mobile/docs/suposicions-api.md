@@ -1,37 +1,38 @@
 # Suposicions de l'app mòbil sobre l'API
 
-L'app mòbil ja fa servir aquests camps i rutes. Les marcades amb ⏳ **encara no existeixen al
-backend**: si el backend les fa exactament així, l'app funcionarà sense tocar res. Si decidiu un
-altre nom o format, aviseu i s'adapta l'app. Les marcades amb ✅ ja estan fetes i l'app ja hi
-està adaptada.
+Què fa servir l'app mòbil del backend. ✅ vol dir que ja existeix i l'app hi està adaptada
+(comprovat contra el backend real l'1 de desembre de 2026). ⏳ vol dir que **encara no existeix**:
+l'app ja ho fa servir, i si el backend ho fa exactament així funcionarà sense tocar res. Si decidiu
+un altre nom o format, aviseu i s'adapta l'app.
 
 Mentre les ⏳ no hi siguin, l'app funciona igual: els camps que falten no es mostren i els
 filtres que el backend no coneix s'ignoren.
 
+## Resum: què queda pendent
+
+Només el **mòdul 2 (Estacions)**:
+
+1. Pistes per color a cada estació (`slopes`) i el filtre `difficulty` a la cerca → punts 1 i 4.
+2. Tipus de neu (`snowType`) i visibilitat (`visibility`) → punts 2 i 3.
+3. `GET /api/resorts/:id` → punt 5.
+4. Cerca amb paraules a mitges ("Grand" → Grandvalira) → punt 7b.
+5. Comparador d'estacions → "Pendent de confirmar".
+
+La resta (login, lloguer, rànquing i pistes en temps real) ja està feta.
+
 ---
 
-## Per a tots · Esquiador de la demo ⏳
+## Per a tots · Esquiador i login ✅
 
-Encara no hi ha login. L'app fa servir sempre el mateix esquiador, el del seed del rànquing:
+Login i registre a `/api/skiers` amb comptes demo (`skier_001` Marc Soler, `skier_002` Laia Puig...)
+i mode convidat. L'esquiador actiu es gestiona a `snownow-mobile/src/context/AuthContext.tsx`.
+Tots els mòduls fan servir el mateix format de `skierId`.
 
-```json
-{ "skierId": "skier_001", "skierName": "Marc Soler" }
-```
-
-- Aquest `skierId` és el que s'envia a les reserves de lloguer i el que es buscarà al rànquing.
-- Cal que **tots els mòduls facin servir el mateix format de `skierId`** (`skier_001`, `skier_002`...).
-- A l'app està en un sol fitxer (`snownow-mobile/src/session.ts`); quan hi hagi login només canvia això.
-
-## Per a tots · Identificador d'estació
+## Per a tots · Identificador d'estació ✅
 
 `resortId` a tots els mòduls és **l'`_id` de MongoDB de l'estació** de la col·lecció `resorts`,
 en text (24 caràcters). Per exemple `"6aff0ca582d5ecf3fdfe5adb"` per a La Molina.
-
-- ✅ Lloguer: ja ho fa (PR #6).
-- ⏳ Rànquing: el seed de sessions encara fa servir `"baqueira-beret"`, `"grandvalira"`...
-  A més, ara mateix **no hi ha cap sessió** a la base de dades (el rànquing de l'app surt buit):
-  cal executar `npm run seed:skier` (millor després de canviar-hi els `resortId` per `_id`).
-- ⏳ Pistes: quan es faci, també amb l'`_id`.
+Ja ho fan Lloguer, Rànquing (seed de sessions) i Pistes.
 
 ---
 
@@ -41,15 +42,20 @@ Codi del mòbil afectat: `snownow-mobile/src/api/resorts.ts`.
 
 ### 1. Pistes per color de dificultat: camp `slopes` ⏳
 
-Decidit amb l'equip: la dificultat va pels colors de pista (verda, blava, vermella, negra).
-L'app suposa que cada estació porta **quantes pistes té de cada color**:
+La dificultat va pels colors de pista (verda, blava, vermella, negra). L'app suposa que cada
+estació de la **cerca** porta quantes pistes té de cada color:
 
 ```json
-"slopes": { "green": 12, "blue": 20, "red": 16, "black": 5 }
+"slopes": { "green": 15, "blue": 34, "red": 23, "black": 5 }
 ```
 
 - Claus en anglès i sempre les quatre (amb `0` si no n'hi ha cap).
-- L'app mostra un punt de color amb el número al costat.
+- A la llista d'Estacions surt un punt de color amb el número al costat.
+- **Idea:** aquestes dades ja existeixen a `slopes_and_lifts` (mòdul 1): `/api/slopes/summary`
+  ja les calcula per estació (`byDifficulty`). La cerca les podria afegir amb un `$lookup` a
+  `slopes_and_lifts` en lloc de guardar-les a mà.
+- La pantalla de **detall** d'estació ja les mostra fent servir `/api/slopes/summary`, així que
+  allà no cal res.
 
 ### 2. Tipus de neu: camp `snowType` ⏳
 
@@ -74,23 +80,19 @@ GET /api/resorts/search?difficulty=red
 ```
 
 - Valors: `green`, `blue`, `red`, `black` (un sol valor).
-- Ha de tornar les estacions que tenen **almenys una pista** d'aquell color
-  (per exemple `{ "slopes.red": { "$gt": 0 } }`).
+- Ha de tornar les estacions que tenen **almenys una pista** d'aquell color.
 - La resta de paràmetres i la resposta (`total`, `pages`, `data`...) igual que ara.
+- Ara el backend ignora el paràmetre i torna totes les estacions.
 
 ### 5. Detall d'una estació: `GET /api/resorts/:id` ⏳
 
 ```
 GET /api/resorts/6aff0ca582d5ecf3fdfe5adb
-```
-
-Resposta:
-
-```json
-{ "success": true, "data": { "_id": "...", "name": "La Molina", "...": "mateixos camps que a la cerca" } }
+→ { "success": true, "data": { "_id": "...", "name": "La Molina", "...": "mateixos camps que a la cerca" } }
 ```
 
 Si no existeix: `404` amb `{ "success": false, "error": "Estació no trobada" }`.
+Mentre no hi sigui, l'app agafa l'estació de la cerca.
 
 ### 6. Exemple complet d'una estació tal com l'espera l'app
 
@@ -104,17 +106,18 @@ Si no existeix: `404` amb `{ "success": false, "error": "Estació no trobada" }`
   "skiAreaKm": 71,
   "altitudeMeters": { "base": 1667, "summit": 2537 },
   "services": ["Escola d'esquí", "Lloguer", "Restaurant"],
-  "slopes": { "green": 12, "blue": 20, "red": 16, "black": 5 },
+  "slopes": { "green": 15, "blue": 34, "red": 23, "black": 5 },
   "snowType": "packed",
   "visibility": "good"
 }
 ```
 
-Els valors de `slopes`, `snowType`, `visibility` i `services` d'aquest exemple són inventats.
+Els valors de `services`, `snowType` i `visibility` d'aquest exemple són inventats. Ara totes
+les estacions tenen `services: []`.
 
 ### 7b. Cerca amb paraules a mitges ⏳
 
-Ara la cerca (`$text`) només troba **paraules senceres**: `q=Grandvalira` troba l'estació, però
+La cerca (`$text`) només troba **paraules senceres**: `q=Grandvalira` troba l'estació, però
 `q=Grand`, `q=Grandvalir` o `q=Grand Valira` no troben res. Com que l'app busca mentre l'usuari
 escriu, sembla que la cerca no funcioni.
 
@@ -125,96 +128,45 @@ l'índex de text: si `$text` no troba res, tornar a buscar amb
 
 ### Pendent de confirmar
 
-- **`skiAreaKm`**: l'app el mostra com a quilòmetres de pistes ("71 km"). Si el camp canvia
-  de nom o d'unitat, aviseu.
+- **`skiAreaKm`**: l'app el mostra com a quilòmetres de pistes ("71 km").
 - **Comparador**: l'equip el farà al backend. Quan sapigueu la ruta, passeu-la i l'app la farà servir.
 
 ---
 
 ## Mòdul 4 · Lloguer (`rental_inventory`) ✅
 
-Fet a la PR #6. L'app ja fa servir exactament aquest format (`snownow-mobile/src/api/rentals.ts`).
+L'app fa servir exactament el format de la PR #6 (`snownow-mobile/src/api/rentals.ts`) i ja hi
+ha material a les 5 estacions.
 
-### 7. Atributs de cada peça ✅
-
-`brand` i `model` a totes les peces, més un atribut segons la categoria:
-`skis` i `snowboard` → `lengthCm`, `boots` → `sizeEU`, `helmet` → `size` (`"S"`, `"M"`, `"L"`).
-L'app mostra "Demo Pista 150 · 150 cm · Per a alçada de 145 a 170 cm".
-
-### 8. Resposta de reservar i anul·lar ✅
-
-La peça ve **plana**, al costat de `itemId` (no dins d'un camp `item`):
-
-```json
-{
-  "itemId": "...", "resortId": "...", "category": "skis",
-  "name": "...", "fit": { "min": 145, "max": 170 }, "attributes": { "brand": "Demo", "model": "Pista 150", "lengthCm": 150 },
-  "reservation": { "_id": "uuid", "skierId": "skier_001", "startDate": "...", "endDate": "...", "status": "confirmed", "...": "..." }
-}
-```
-
-### 9. Reserves d'un esquiador ✅
-
-`GET /api/rentals/reservations/:skierId` → llista amb el format del punt 8, incloses les
-anul·lades. L'app demana `limit=100` i mostra només les `confirmed`.
-
-### Pendent
-
-- ⏳ **Material a la base de dades**: ara només La Molina té material (les 8 peces de prova).
-  Baqueira Beret, Grandvalira, Masella i Vall de Núria tenen 0 peces, segurament perquè es
-  van crear després d'executar el seed. Cal tornar a executar `npm run seed:rental`
-  (no duplica res: només afegeix el que falta).
+- **Atributs:** `brand` i `model` a totes les peces, més `lengthCm` (esquís i snowboard),
+  `sizeEU` (botes) o `size` (casc: `"S"`, `"M"`, `"L"`).
+- **Reservar i anul·lar:** la peça assignada ve plana (`itemId`, `name`, `fit`, `attributes`) al
+  costat de `reservation`.
+- **Reserves d'un esquiador:** `GET /api/rentals/reservations/:skierId`, incloses les anul·lades.
 
 ---
 
-## Mòdul 1 · Pistes en temps real (WebSockets) ⏳
+## Mòdul 3 · Rànquing i telemetria ✅
 
-La pantalla de Pistes de l'app **ja està feta** amb aquest contracte
-(`snownow-mobile/src/api/slopes.ts` i `src/hooks/useSlopesLive.ts`). Mentre `GET /api/slopes`
-respongui 404, l'app mostra "Encara no disponible".
+Fet pel company del mòdul 3, tant al backend com a l'app (rànquing amb filtres, baixades amb GPS,
+mapa 3D, estadístiques i sessions a prop amb `$near`).
 
-### 10. Document de `slopes_and_lifts` ⏳
+---
 
-Pistes i remuntadors a la mateixa col·lecció, distingits per `type`:
+## Mòdul 1 · Pistes en temps real ✅
 
-```json
-{ "_id": "...", "resortId": "6aff0ca582d5ecf3fdfe5adb", "type": "slope", "name": "Pista Llarga",
-  "difficulty": "red", "status": "open", "updatedAt": "2026-11-30T09:15:00.000Z" }
+Fet amb el contracte que suposava l'app (`snownow-mobile/src/api/slopes.ts` i
+`src/hooks/useSlopesLive.ts`):
 
-{ "_id": "...", "resortId": "6aff0ca582d5ecf3fdfe5adb", "type": "lift", "name": "Telecabina Cadí",
-  "waitMinutes": 5, "status": "open", "updatedAt": "2026-11-30T09:15:00.000Z" }
-```
+- **Documents** de `slopes_and_lifts` amb `type` (`slope`/`lift`), `name`, `status`
+  (`open`/`closed`), `difficulty` (pistes) i `waitMinutes` (remuntadors).
+- **Estat inicial:** `GET /api/slopes?resortId=...`.
+- **Temps real:** WebSocket `ws://<IP>:5000/ws/slopes` amb `{ "type": "slope.updated", "data": <document sencer> }`
+  des d'un Change Stream amb `fullDocument: "updateLookup"`.
+- **Resum per estació:** `GET /api/slopes/summary?resortId=...` (el fa servir el detall d'estació).
+- **Operari:** `PATCH /api/slopes/:id` i la pàgina web `/operari`.
+- **Mapa 3D:** la pestanya Pistes de l'app té "Llista | Mapa 3D", que mostra `/mapa?resortId=...&embed=1`
+  (amb `&theme=dark` en mode fosc) dins un WebView.
 
-- `type`: `"slope"` (pista) o `"lift"` (remuntador).
-- `status`: `"open"` o `"closed"`.
-- `difficulty` (només pistes): `"green"`, `"blue"`, `"red"`, `"black"`, igual que a Estacions.
-- `waitMinutes` (només remuntadors): minuts de cua, un número.
-- `resortId`: l'`_id` de MongoDB de l'estació.
-
-### 11. Estat inicial: `GET /api/slopes?resortId=...` ⏳
-
-`{ "success": true, "data": [ ...documents del punt 10... ] }`, totes les pistes i
-remuntadors de l'estació. Si l'estació no en té, `data: []` (no un 404).
-
-### 12. Canvis en directe: WebSocket `ws://<IP>:5000/ws/slopes` ⏳
-
-- **WebSocket estàndard** (llibreria `ws` al backend, al mateix port que Express), no Socket.IO.
-  React Native ja porta WebSocket i així no cal instal·lar res al mòbil.
-- Cada canvi que detecti el **Change Stream** de `slopes_and_lifts` s'envia a tots els
-  clients connectats com a:
-
-```json
-{ "type": "slope.updated", "data": { "...": "el document sencer actualitzat (punt 10)" } }
-```
-
-- `data` ha de ser el **document sencer** (amb `fullDocument: "updateLookup"` al Change Stream),
-  no només els camps canviats. L'app el substitueix pel que tenia, o l'afegeix si és nou.
-- L'app ignora els missatges d'altres estacions (compara `resortId`), així que el backend
-  pot enviar-los tots a tothom.
-- Si la connexió cau, l'app es reconnecta sola i torna a demanar l'estat inicial.
-
-### 13. Tauler d'administració ⏳ (encara no a l'app)
-
-Per obrir/tancar pistes o canviar la cua, l'app suposarà
-`PATCH /api/slopes/:id` amb `{ "status": "closed" }` o `{ "waitMinutes": 10 }`,
-que retorna el document actualitzat. El canvi arribarà a tots els mòbils pel WebSocket.
+**Suggeriment (opcional):** el seed crea totes les pistes amb `status: "open"`. Com que la temporada
+encara no ha començat, potser seria més realista posar-ne algunes tancades per a la demo.

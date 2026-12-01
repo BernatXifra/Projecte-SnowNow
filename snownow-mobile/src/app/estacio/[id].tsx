@@ -2,7 +2,8 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ApiError } from '../../api/client';
-import { getResort, Resort, searchResorts } from '../../api/resorts';
+import { getResort, Resort, searchResorts, SlopeColor } from '../../api/resorts';
+import { getSlopesSummary, SlopesSummary } from '../../api/slopes';
 import { SlopeDot, slopeLabels, slopeOrder } from '../../components/ResortCard';
 import { Palette, useTheme } from '../../theme';
 
@@ -29,12 +30,18 @@ export default function EstacioScreen() {
   const [resort, setResort] = useState<Resort | undefined>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Pistes per color i remuntadors reals, del mòdul 1 (agregació a /api/slopes/summary)
+  const [summary, setSummary] = useState<SlopesSummary | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const found = await loadResort(id);
+      const [found, slopesSummary] = await Promise.all([
+        loadResort(id),
+        getSlopesSummary(id).catch(() => null),
+      ]);
       setResort(found);
+      setSummary(slopesSummary);
       setError(found ? null : 'No s’ha trobat aquesta estació.');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -66,7 +73,16 @@ export default function EstacioScreen() {
   }
 
   const { base, summit } = resort.altitudeMeters;
-  const totalSlopes = resort.slopes ? slopeOrder.reduce((sum, s) => sum + resort.slopes![s], 0) : 0;
+  // Pistes per color: primer les reals del mòdul 1; si no n'hi ha, el camp slopes de l'estació (suposat)
+  const slopeCounts: Record<SlopeColor, number> | undefined = summary
+    ? {
+        green: summary.slopes.byDifficulty.green.total,
+        blue: summary.slopes.byDifficulty.blue.total,
+        red: summary.slopes.byDifficulty.red.total,
+        black: summary.slopes.byDifficulty.black.total,
+      }
+    : resort.slopes;
+  const totalSlopes = slopeCounts ? slopeOrder.reduce((sum, s) => sum + slopeCounts[s], 0) : 0;
 
   const figures = [
     { value: `${resort.skiAreaKm}`, unit: 'km', label: 'Esquiables' },
@@ -100,11 +116,14 @@ export default function EstacioScreen() {
         </View>
       </View>
 
-      {resort.slopes && totalSlopes > 0 && (
+      {slopeCounts && totalSlopes > 0 && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>{totalSlopes} pistes</Text>
+          <Text style={styles.cardTitle}>
+            {totalSlopes} pistes
+            {summary ? <Text style={styles.cardSubtitle}> · {summary.slopes.open} obertes</Text> : null}
+          </Text>
           {slopeOrder.map((slope) => {
-            const count = resort.slopes![slope];
+            const count = slopeCounts[slope];
             return (
               <View key={slope} style={styles.slopeRow}>
                 <SlopeDot slope={slope} />
@@ -116,6 +135,18 @@ export default function EstacioScreen() {
               </View>
             );
           })}
+        </View>
+      )}
+
+      {summary && summary.lifts.total > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>
+            {summary.lifts.total} remuntadors
+            <Text style={styles.cardSubtitle}> · {summary.lifts.open} oberts</Text>
+          </Text>
+          <Text style={styles.text}>
+            Cua mitjana: {summary.lifts.avgWaitMinutes} min · màxima: {summary.lifts.maxWaitMinutes} min
+          </Text>
         </View>
       )}
 
@@ -171,6 +202,7 @@ const makeStyles = (colors: Palette) =>
       gap: 10,
     },
     cardTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
+    cardSubtitle: { fontSize: 14, fontWeight: '500', color: colors.textMuted },
     grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
     figure: { width: '50%' },
     value: { fontSize: 22, fontWeight: '700', color: colors.primary, fontVariant: ['tabular-nums'] },

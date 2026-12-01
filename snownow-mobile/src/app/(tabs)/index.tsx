@@ -10,17 +10,23 @@ import {
   Text,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
+import { API_URL, toQuery } from '../../api/client';
 import { Resort, searchResorts } from '../../api/resorts';
 import { Lift, Slope, SlopeOrLift } from '../../api/slopes';
 import { SlopeDot, slopeOrder } from '../../components/ResortCard';
 import { useSlopesLive } from '../../hooks/useSlopesLive';
 import { Palette, useTheme } from '../../theme';
 
+type View3D = 'list' | 'map';
+
 // Mòdul 1: estat de pistes i remuntadors en temps real (WebSocket + Change Streams)
 export default function PistesScreen() {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const [view, setView] = useState<View3D>('list');
+  const [mapError, setMapError] = useState(false);
   const [resorts, setResorts] = useState<Resort[]>([]);
   const [resortId, setResortId] = useState<string>();
   const [resortsError, setResortsError] = useState<string | null>(null);
@@ -81,6 +87,27 @@ export default function PistesScreen() {
         })}
       </ScrollView>
 
+      {!unavailable && (
+        <View style={styles.segmented}>
+          {(['list', 'map'] as View3D[]).map((v) => {
+            const active = v === view;
+            return (
+              <Pressable
+                key={v}
+                onPress={() => setView(v)}
+                style={[styles.segment, active && styles.segmentActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {v === 'list' ? 'Llista' : 'Mapa 3D'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
       {!unavailable && items.length > 0 && (
         <View style={styles.summary}>
           <Text style={styles.summaryText}>
@@ -103,6 +130,38 @@ export default function PistesScreen() {
         <Pressable onPress={onRefresh} style={styles.retry} accessibilityRole="button">
           <Text style={styles.retryText}>Torna-ho a provar</Text>
         </Pressable>
+      </View>
+    );
+  }
+
+  // Mapa 3D: la pàgina /mapa del backend (mòdul 1) dins un WebView, amb l'estació i el tema de l'app.
+  // La pàgina ja s'actualitza sola pel WebSocket.
+  if (view === 'map' && resortId) {
+    const mapUrl = `${API_URL}/mapa${toQuery({ resortId, embed: 1, theme: scheme === 'dark' ? 'dark' : undefined })}`;
+    return (
+      <View style={styles.container}>
+        {header}
+        {mapError ? (
+          <View style={[styles.mapBox, styles.center]}>
+            <Text style={styles.error}>No s’ha pogut carregar el mapa.</Text>
+            <Pressable onPress={() => setMapError(false)} style={styles.retry} accessibilityRole="button">
+              <Text style={styles.retryText}>Torna-ho a provar</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <WebView
+            key={mapUrl}
+            source={{ uri: mapUrl }}
+            style={styles.mapBox}
+            javaScriptEnabled
+            startInLoadingState
+            renderLoading={() => (
+              <ActivityIndicator style={StyleSheet.absoluteFill} color={colors.primary} size="large" />
+            )}
+            onError={() => setMapError(true)}
+            onHttpError={() => setMapError(true)}
+          />
+        )}
       </View>
     );
   }
@@ -170,6 +229,18 @@ const makeStyles = (colors: Palette) =>
     chipActive: { backgroundColor: colors.primary },
     chipText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
     chipTextActive: { color: colors.onPrimary },
+    segmented: {
+      flexDirection: 'row',
+      marginHorizontal: 16,
+      padding: 4,
+      borderRadius: 10,
+      backgroundColor: colors.chip,
+    },
+    segment: { flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: 'center' },
+    segmentActive: { backgroundColor: colors.card },
+    segmentText: { fontSize: 13, color: colors.textMuted, fontWeight: '500' },
+    segmentTextActive: { color: colors.primary, fontWeight: '700' },
+    mapBox: { flex: 1, marginTop: 8, backgroundColor: colors.background },
     summary: {
       flexDirection: 'row',
       alignItems: 'center',

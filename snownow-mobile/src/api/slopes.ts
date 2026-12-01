@@ -32,6 +32,22 @@ export function getSlopes(resortId: string) {
   return apiGet<SlopeOrLift[]>(`/api/slopes${toQuery({ resortId })}`);
 }
 
+// Resum d'una estació calculat amb una agregació ($facet) a GET /api/slopes/summary
+export interface SlopesSummary {
+  resortId: string;
+  slopes: {
+    total: number;
+    open: number;
+    percentOpen: number;
+    byDifficulty: Record<SlopeColor, { total: number; open: number }>;
+  };
+  lifts: { total: number; open: number; avgWaitMinutes: number; maxWaitMinutes: number };
+}
+
+export function getSlopesSummary(resortId: string) {
+  return apiGet<SlopesSummary>(`/api/slopes/summary${toQuery({ resortId })}`);
+}
+
 // Adreça del WebSocket: la mateixa del backend canviant http→ws
 export function slopesSocketUrl() {
   return `${API_URL.replace(/^http/, 'ws')}/ws/slopes`;
