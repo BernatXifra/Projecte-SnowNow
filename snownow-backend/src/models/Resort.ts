@@ -11,6 +11,8 @@ export interface IResort extends Document {
     summit: number;
   };
   services: string[];
+  snowType?: 'powder' | 'packed' | 'spring' | 'artificial';
+  visibility?: 'good' | 'moderate' | 'poor';
   createdAt: Date;
   updatedAt: Date;
 }
@@ -57,6 +59,14 @@ const ResortSchema = new Schema<IResort>(
     services: {
       type: [String],
       default: [],
+    },
+    snowType: {
+      type: String,
+      enum: ['powder', 'packed', 'spring', 'artificial'],
+    },
+    visibility: {
+      type: String,
+      enum: ['good', 'moderate', 'poor'],
     },
   },
   {
