@@ -124,7 +124,13 @@ export default function CompareResortsScreen() {
         />
         <ComparisonRow
           label="Visibilitat"
-          values={values((resort) => (resort.visibility ? visibilityLabels[resort.visibility] : 'No indicada'))}
+          values={values((resort) =>
+            resort.visibility === null
+              ? 'No disponible'
+              : resort.visibility
+                ? visibilityLabels[resort.visibility]
+                : 'No indicada'
+          )}
           styles={styles}
         />
         <ComparisonRow

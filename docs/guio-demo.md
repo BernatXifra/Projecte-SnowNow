@@ -13,7 +13,7 @@ explica**. Els temps són orientatius (≈ 12 min en total).
 - [x] `npm run seed:slopes` → pistes i remuntadors reals d'OpenStreetMap (mòdul 1).
 - [x] `npm run seed:skier` → sessions amb trajectòries i rànquing (mòdul 3).
 - [x] `npm run seed:rental` → material a les 5 estacions (mòdul 4).
-- [ ] Estacions amb `snowType`, `visibility` i `services` (mòdul 2, pendent).
+- [ ] Estacions amb `snowType` i `services` (mòdul 2, pendent; la visibilitat arriba d'Open-Meteo).
 - [ ] Totes les pistes **obertes** abans de començar (des de `/operari`), perquè el tancament en
       directe es vegi bé.
 - [ ] Cap reserva de prova de `skier_001` que pugui bloquejar la reserva en directe.

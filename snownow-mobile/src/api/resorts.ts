@@ -17,7 +17,7 @@ export interface Resort {
   services: string[];
   slopes: Record<SlopeColor, number>;
   snowType?: SnowType;
-  visibility?: Visibility;
+  visibility?: Visibility | null;
 }
 
 export interface ResortSearchParams {

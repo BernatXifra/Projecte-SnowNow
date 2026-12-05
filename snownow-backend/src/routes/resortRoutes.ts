@@ -1,7 +1,8 @@
 import { isValidObjectId, PipelineStage, Types } from 'mongoose';
 import { Request, Response, Router } from 'express';
-import { Resort } from '../models/Resort.js';
+import { IResortLocation, Resort } from '../models/Resort.js';
 import { SlopeAndLift, slopeDifficulties, SlopeDifficulty } from '../models/SlopeAndLift.js';
+import { getCurrentResortVisibility, ResortVisibility } from '../services/resortVisibility.js';
 
 const router = Router();
 const defaultSlopeCounts: Record<SlopeDifficulty, number> = {
@@ -22,10 +23,39 @@ interface ResortSearchResult {
     skiAreaKm: number;
     altitudeMeters: { base: number; summit: number };
     services: string[];
+    location?: IResortLocation;
     snowType?: 'powder' | 'packed' | 'spring' | 'artificial';
-    visibility?: 'good' | 'moderate' | 'poor';
+    visibility?: ResortVisibility | null;
     score?: number;
   }[];
+}
+
+interface ResortVisibilityInput {
+  _id: unknown;
+  location?: IResortLocation;
+  visibility?: ResortVisibility | null;
+}
+
+async function addCurrentVisibility<T extends ResortVisibilityInput>(resorts: T[]) {
+  let visibilityByResort = new Map<string, ResortVisibility | null>();
+  try {
+    visibilityByResort = await getCurrentResortVisibility(
+      resorts.map((resort) => ({ id: String(resort._id), location: resort.location }))
+    );
+  } catch (error) {
+    console.error(
+      '[resorts] No s’ha pogut actualitzar la visibilitat amb Open-Meteo:',
+      error instanceof Error ? error.message : 'Error desconegut.'
+    );
+  }
+
+  return resorts.map(({ location, ...resort }) => {
+    const id = String(resort._id);
+    const visibility = visibilityByResort.has(id)
+      ? visibilityByResort.get(id) ?? null
+      : resort.visibility ?? null;
+    return { ...resort, visibility };
+  });
 }
 
 function partialNameRegex(value: string) {
@@ -88,6 +118,7 @@ async function runSearch(match: Record<string, unknown>, searchText: string, pag
     skiAreaKm: 1,
     altitudeMeters: 1,
     services: 1,
+    location: 1,
     snowType: 1,
     visibility: 1,
     ...(searchText ? { score: 1 } : {}),
@@ -211,6 +242,7 @@ router.get('/search', async (req: Request, res: Response) => {
     const total = result?.metadata[0]?.total ?? 0;
     const resorts = result?.data ?? [];
     const slopeCounts = await getSlopeCounts(resorts.map((resort) => String(resort._id)));
+    const resortsWithVisibility = await addCurrentVisibility(resorts);
 
     res.json({
       success: true,
@@ -218,7 +250,7 @@ router.get('/search', async (req: Request, res: Response) => {
       limit: pageSize,
       total,
       pages: Math.ceil(total / pageSize),
-      data: resorts.map((resort) => ({
+      data: resortsWithVisibility.map((resort) => ({
         ...resort,
         services: resort.services ?? [],
         slopes: slopeCounts[String(resort._id)] ?? { ...defaultSlopeCounts },
@@ -251,7 +283,7 @@ router.get('/compare', async (req: Request, res: Response) => {
 
   try {
     const resorts = await Resort.find({ _id: { $in: ids } })
-      .select('name country region description skiAreaKm altitudeMeters services snowType visibility')
+      .select('name country region description skiAreaKm altitudeMeters services location snowType visibility')
       .lean();
     const resortById = new Map(resorts.map((resort) => [resort._id.toString(), resort]));
     const orderedResorts = ids.map((id) => resortById.get(id));
@@ -265,10 +297,11 @@ router.get('/compare', async (req: Request, res: Response) => {
 
     const foundResorts = orderedResorts.filter((resort) => resort !== undefined);
     const slopeCounts = await getSlopeCounts(foundResorts.map((resort) => resort._id.toString()));
+    const resortsWithVisibility = await addCurrentVisibility(foundResorts);
 
     res.json({
       success: true,
-      data: foundResorts.map((resort) => {
+      data: resortsWithVisibility.map((resort) => {
         const id = resort._id.toString();
         return {
           ...resort,
@@ -293,7 +326,7 @@ router.get('/:id', async (req: Request, res: Response) => {
     }
 
     const resort = await Resort.findById(req.params.id)
-      .select('name country region description skiAreaKm altitudeMeters services snowType visibility')
+      .select('name country region description skiAreaKm altitudeMeters services location snowType visibility')
       .lean();
     if (!resort) {
       return res.status(404).json({ success: false, error: 'Estació no trobada' });
@@ -301,10 +334,11 @@ router.get('/:id', async (req: Request, res: Response) => {
 
     const id = resort._id.toString();
     const slopeCounts = await getSlopeCounts([id]);
+    const [resortWithVisibility] = await addCurrentVisibility([resort]);
     res.json({
       success: true,
       data: {
-        ...resort,
+        ...resortWithVisibility,
         _id: id,
         services: resort.services ?? [],
         slopes: slopeCounts[id],

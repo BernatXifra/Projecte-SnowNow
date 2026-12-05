@@ -71,7 +71,11 @@ Valors possibles: `"powder"` (pols), `"packed"` (dura), `"spring"` (primavera), 
 "visibility": "good"
 ```
 
-Valors possibles: `"good"`, `"moderate"`, `"poor"`.
+Valors possibles: `"good"`, `"moderate"`, `"poor"`. El backend consulta la visibilitat actual
+per les coordenades GeoJSON de l'estació a [Open-Meteo](https://open-meteo.com/en/docs) i la
+classifica així: bona (>= 10.000 m), moderada (>= 4.000 m) i poca (< 4.000 m). La resposta es
+guarda en memòria durant 10 minuts; si el proveïdor no respon, el camp és `null` i el backend
+registra l'error. Aquesta dada meteorològica no indica l'estat de la neu a les pistes.
 
 ### 4. Filtre per dificultat a la cerca: paràmetre `difficulty` ✅
 
@@ -111,8 +115,8 @@ Si no existeix: `404` amb `{ "success": false, "error": "Estació no trobada" }`
 }
 ```
 
-Els valors de `services`, `snowType` i `visibility` d'aquest exemple són inventats. Ara totes
-les estacions tenen `services: []`.
+Els valors de `services` i `snowType` d'aquest exemple són il·lustratius. `visibility` s'obté en
+temps real d'Open-Meteo quan el servei està disponible.
 
 ### 7b. Cerca amb paraules a mitges ✅
 

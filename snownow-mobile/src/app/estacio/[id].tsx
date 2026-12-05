@@ -149,11 +149,15 @@ export default function EstacioScreen() {
         </View>
       )}
 
-      {(resort.snowType || resort.visibility) && (
+      {(resort.snowType || resort.visibility !== undefined) && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Condicions</Text>
           {resort.snowType && <Text style={styles.text}>Neu: {snowLabels[resort.snowType]}</Text>}
-          {resort.visibility && <Text style={styles.text}>Visibilitat: {visibilityLabels[resort.visibility]}</Text>}
+          {resort.visibility !== undefined && (
+            <Text style={styles.text}>
+              Visibilitat: {resort.visibility ? visibilityLabels[resort.visibility] : 'No disponible'}
+            </Text>
+          )}
         </View>
       )}
 
