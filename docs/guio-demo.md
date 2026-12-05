@@ -13,7 +13,7 @@ explica**. Els temps són orientatius (≈ 12 min en total).
 - [x] `npm run seed:slopes` → pistes i remuntadors reals d'OpenStreetMap (mòdul 1).
 - [x] `npm run seed:skier` → sessions amb trajectòries i rànquing (mòdul 3).
 - [x] `npm run seed:rental` → material a les 5 estacions (mòdul 4).
-- [ ] Estacions amb `snowType`, `visibility` i `services` (mòdul 2, pendent).
+- [ ] Estacions amb `snowType` i `services` (mòdul 2, pendent; la visibilitat arriba d'Open-Meteo).
 - [ ] Totes les pistes **obertes** abans de començar (des de `/operari`), perquè el tancament en
       directe es vegi bé.
 - [ ] Cap reserva de prova de `skier_001` que pugui bloquejar la reserva en directe.
@@ -50,6 +50,8 @@ explica**. Els temps són orientatius (≈ 12 min en total).
 1. Pestanya **Estacions**: escriure "Grandvalira" → surt al moment.
 2. Filtre **Vermella** i **+50 km** → la llista es redueix.
 3. Tocar una estació → **detall** amb pistes per color, cotes i serveis.
+4. Tornar a la llista, prémer **Comparar estacions**, seleccionar-ne dues i comparar superfície,
+   altitud, pistes per color, neu, visibilitat i serveis.
 
 **MongoDB al darrere:** índex de **text** (`$text`, ordenat per `textScore`), filtres combinats i
 `$facet` per tenir el total i la pàgina en una sola consulta (*Aggregation Framework*).

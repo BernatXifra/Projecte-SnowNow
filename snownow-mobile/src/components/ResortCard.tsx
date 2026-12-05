@@ -60,7 +60,9 @@ export function ResortCard({ resort }: { resort: Resort }) {
   // Etiquetes opcionals: només surten si el backend les envia
   const tags = [
     resort.snowType && snowLabels[resort.snowType],
-    resort.visibility && visibilityLabels[resort.visibility],
+    resort.visibility === null
+      ? 'Visibilitat no disponible'
+      : resort.visibility && visibilityLabels[resort.visibility],
     ...resort.services,
   ].filter((tag): tag is string => Boolean(tag));
 

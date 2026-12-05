@@ -12,11 +12,11 @@ filtres que el backend no coneix s'ignoren.
 
 Només el **mòdul 2 (Estacions)**:
 
-1. Pistes per color a cada estació (`slopes`) i el filtre `difficulty` a la cerca → punts 1 i 4.
-2. Tipus de neu (`snowType`) i visibilitat (`visibility`) → punts 2 i 3.
-3. `GET /api/resorts/:id` → punt 5.
-4. Cerca amb paraules a mitges ("Grand" → Grandvalira) → punt 7b.
-5. Comparador d'estacions → "Pendent de confirmar".
+1. Pistes per color a cada estació (`slopes`) i el filtre `difficulty` a la cerca → punts 1 i 4 ✅.
+2. Tipus de neu (`snowType`) i visibilitat (`visibility`) → punts 2 i 3 ✅.
+3. `GET /api/resorts/:id` → punt 5 ✅.
+4. Cerca amb paraules a mitges ("Grand" → Grandvalira) → punt 7b ✅.
+5. Comparador de dues estacions → punt 8 ✅.
 
 La resta (login, lloguer, rànquing i pistes en temps real) ja està feta.
 
@@ -40,7 +40,7 @@ Ja ho fan Lloguer, Rànquing (seed de sessions) i Pistes.
 
 Codi del mòbil afectat: `snownow-mobile/src/api/resorts.ts`.
 
-### 1. Pistes per color de dificultat: camp `slopes` ⏳
+### 1. Pistes per color de dificultat: camp `slopes` ✅
 
 La dificultat va pels colors de pista (verda, blava, vermella, negra). L'app suposa que cada
 estació de la **cerca** porta quantes pistes té de cada color:
@@ -57,7 +57,7 @@ estació de la **cerca** porta quantes pistes té de cada color:
 - La pantalla de **detall** d'estació ja les mostra fent servir `/api/slopes/summary`, així que
   allà no cal res.
 
-### 2. Tipus de neu: camp `snowType` ⏳
+### 2. Tipus de neu: camp `snowType` ✅
 
 ```json
 "snowType": "powder"
@@ -65,15 +65,19 @@ estació de la **cerca** porta quantes pistes té de cada color:
 
 Valors possibles: `"powder"` (pols), `"packed"` (dura), `"spring"` (primavera), `"artificial"`.
 
-### 3. Visibilitat: camp `visibility` ⏳
+### 3. Visibilitat: camp `visibility` ✅
 
 ```json
 "visibility": "good"
 ```
 
-Valors possibles: `"good"`, `"moderate"`, `"poor"`.
+Valors possibles: `"good"`, `"moderate"`, `"poor"`. El backend consulta la visibilitat actual
+per les coordenades GeoJSON de l'estació a [Open-Meteo](https://open-meteo.com/en/docs) i la
+classifica així: bona (>= 10.000 m), moderada (>= 4.000 m) i poca (< 4.000 m). La resposta es
+guarda en memòria durant 10 minuts; si el proveïdor no respon, el camp és `null` i el backend
+registra l'error. Aquesta dada meteorològica no indica l'estat de la neu a les pistes.
 
-### 4. Filtre per dificultat a la cerca: paràmetre `difficulty` ⏳
+### 4. Filtre per dificultat a la cerca: paràmetre `difficulty` ✅
 
 ```
 GET /api/resorts/search?difficulty=red
@@ -82,9 +86,9 @@ GET /api/resorts/search?difficulty=red
 - Valors: `green`, `blue`, `red`, `black` (un sol valor).
 - Ha de tornar les estacions que tenen **almenys una pista** d'aquell color.
 - La resta de paràmetres i la resposta (`total`, `pages`, `data`...) igual que ara.
-- Ara el backend ignora el paràmetre i torna totes les estacions.
+- El backend valida el valor i filtra per pistes de `slopes_and_lifts`.
 
-### 5. Detall d'una estació: `GET /api/resorts/:id` ⏳
+### 5. Detall d'una estació: `GET /api/resorts/:id` ✅
 
 ```
 GET /api/resorts/6aff0ca582d5ecf3fdfe5adb
@@ -92,7 +96,6 @@ GET /api/resorts/6aff0ca582d5ecf3fdfe5adb
 ```
 
 Si no existeix: `404` amb `{ "success": false, "error": "Estació no trobada" }`.
-Mentre no hi sigui, l'app agafa l'estació de la cerca.
 
 ### 6. Exemple complet d'una estació tal com l'espera l'app
 
@@ -112,24 +115,35 @@ Mentre no hi sigui, l'app agafa l'estació de la cerca.
 }
 ```
 
-Els valors de `services`, `snowType` i `visibility` d'aquest exemple són inventats. Ara totes
-les estacions tenen `services: []`.
+Els valors de `services` i `snowType` d'aquest exemple són il·lustratius. `visibility` s'obté en
+temps real d'Open-Meteo quan el servei està disponible.
 
-### 7b. Cerca amb paraules a mitges ⏳
+### 7b. Cerca amb paraules a mitges ✅
 
-La cerca (`$text`) només troba **paraules senceres**: `q=Grandvalira` troba l'estació, però
-`q=Grand`, `q=Grandvalir` o `q=Grand Valira` no troben res. Com que l'app busca mentre l'usuari
-escriu, sembla que la cerca no funcioni.
+La cerca `$text` només troba **paraules senceres**. El backend combina aquests resultats amb
+coincidències parcials del nom, insensibles a majúscules i accents:
+`q=Grand`, `q=gran`, `q=Grandvalir` i `q=Grand Valira` troben Grandvalira sense perdre els
+resultats de text en altres camps.
 
-L'app suposa que la mateixa ruta `GET /api/resorts/search?q=...` també troba coincidències
-parcials del **nom**, sense distingir majúscules ni accents. Una manera de fer-ho sense perdre
-l'índex de text: si `$text` no troba res, tornar a buscar amb
-`{ name: { $regex: <text escapat>, $options: "i" } }`. La resposta, igual que ara.
+La resposta es manté igual que abans, i l'índex de text continua prioritzant les coincidències
+de paraula sencera.
 
 ### Pendent de confirmar
 
 - **`skiAreaKm`**: l'app el mostra com a quilòmetres de pistes ("71 km").
-- **Comparador**: l'equip el farà al backend. Quan sapigueu la ruta, passeu-la i l'app la farà servir.
+
+### 8. Comparador de dues estacions ✅
+
+Des de la llista d'estacions, selecciona'n exactament dues i prem **Comparar**.
+
+```
+GET /api/resorts/compare?ids=<id1>,<id2>
+```
+
+La resposta retorna `{ "success": true, "data": [<estació1>, <estació2>] }`, preservant l'ordre
+dels identificadors. Cada estació inclou els camps de cerca, inclosos els recomptes `slopes`.
+La pantalla compara ubicació, superfície, cotes, pistes per color, tipus de neu, visibilitat i
+serveis. Calen dos ObjectId vàlids i diferents; si no existeixen totes dues estacions, respon 404.
 
 ---
 

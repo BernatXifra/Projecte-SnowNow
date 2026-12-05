@@ -47,6 +47,7 @@ function RootStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         {/* Detall d'una estació: s'obre en tocar una targeta de la pestanya Estacions */}
         <Stack.Screen name="estacio/[id]" options={{ headerBackTitle: 'Estacions' }} />
+        <Stack.Screen name="comparar" options={{ title: 'Comparar estacions' }} />
         {/* Formulari de reserva de lloguer: puja des de baix per sobre de les pestanyes */}
         <Stack.Screen name="reserva" options={{ presentation: 'modal', title: 'Reserva material' }} />
         {/* Pantalla de login / canvi d'esquiador unificat */}

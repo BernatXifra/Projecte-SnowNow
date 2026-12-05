@@ -7,8 +7,7 @@ import { getSlopesSummary, SlopesSummary } from '../../api/slopes';
 import { SlopeDot, slopeLabels, slopeOrder } from '../../components/ResortCard';
 import { Palette, useTheme } from '../../theme';
 
-// Busca l'estació a GET /api/resorts/:id (suposat). Mentre el backend no la tingui (404),
-// la treu de la cerca, que sí que existeix.
+// Manté compatibilitat amb versions antigues del backend que encara no tenen la ruta de detall.
 async function loadResort(id: string): Promise<Resort | undefined> {
   try {
     return await getResort(id);
@@ -73,7 +72,7 @@ export default function EstacioScreen() {
   }
 
   const { base, summit } = resort.altitudeMeters;
-  // Pistes per color: primer les reals del mòdul 1; si no n'hi ha, el camp slopes de l'estació (suposat)
+  // Pistes per color: primer les reals del mòdul 1; si no n'hi ha, les del resum de cerca.
   const slopeCounts: Record<SlopeColor, number> | undefined = summary
     ? {
         green: summary.slopes.byDifficulty.green.total,
@@ -150,11 +149,15 @@ export default function EstacioScreen() {
         </View>
       )}
 
-      {(resort.snowType || resort.visibility) && (
+      {(resort.snowType || resort.visibility !== undefined) && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Condicions</Text>
           {resort.snowType && <Text style={styles.text}>Neu: {snowLabels[resort.snowType]}</Text>}
-          {resort.visibility && <Text style={styles.text}>Visibilitat: {visibilityLabels[resort.visibility]}</Text>}
+          {resort.visibility !== undefined && (
+            <Text style={styles.text}>
+              Visibilitat: {resort.visibility ? visibilityLabels[resort.visibility] : 'No disponible'}
+            </Text>
+          )}
         </View>
       )}
 
