@@ -34,6 +34,9 @@ export default function EstacionsScreen() {
   const [query, setQuery] = useState(''); // el text ja "estabilitzat" després de l'espera
   const [minArea, setMinArea] = useState<number | undefined>();
   const [difficulty, setDifficulty] = useState<SlopeColor | undefined>();
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
 
   const [resorts, setResorts] = useState<Resort[]>([]);
   const [total, setTotal] = useState(0);
@@ -74,6 +77,20 @@ export default function EstacionsScreen() {
     setRefreshing(true);
     await load();
     setRefreshing(false);
+  };
+
+  const toggleCompareSelection = (id: string) => {
+    if (compareIds.includes(id)) {
+      setCompareIds(compareIds.filter((selectedId) => selectedId !== id));
+      setSelectionError(null);
+      return;
+    }
+    if (compareIds.length >= 2) {
+      setSelectionError('Desmarca una estació abans de seleccionar-ne una altra.');
+      return;
+    }
+    setCompareIds([...compareIds, id]);
+    setSelectionError(null);
   };
 
   const hasFilters = Boolean(query || minArea || difficulty);
@@ -130,6 +147,52 @@ export default function EstacionsScreen() {
             );
           })}
         </View>
+
+        {compareMode ? (
+          <View style={styles.compareControls}>
+            <Text style={styles.compareInstruction}>
+              Selecciona dues estacions ({compareIds.length}/2)
+            </Text>
+            {selectionError ? <Text style={styles.selectionError}>{selectionError}</Text> : null}
+            <View style={styles.compareActions}>
+              <Pressable
+                onPress={() =>
+                  router.push({ pathname: '/comparar', params: { ids: compareIds.join(',') } })
+                }
+                disabled={compareIds.length !== 2}
+                style={[styles.compareAction, compareIds.length !== 2 && styles.compareActionDisabled]}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: compareIds.length !== 2 }}
+              >
+                <Text style={styles.compareActionText}>Comparar</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setCompareMode(false);
+                  setCompareIds([]);
+                  setSelectionError(null);
+                }}
+                style={styles.compareCancel}
+                accessibilityRole="button"
+              >
+                <Text style={styles.compareCancelText}>Cancel·lar</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <Pressable
+            onPress={() => {
+              setCompareMode(true);
+              setCompareIds([]);
+              setSelectionError(null);
+            }}
+            style={styles.compareToggle}
+            accessibilityRole="button"
+          >
+            <Ionicons name="swap-horizontal-outline" size={18} color={colors.primary} />
+            <Text style={styles.compareToggleText}>Comparar estacions</Text>
+          </Pressable>
+        )}
       </View>
 
       {loading && !refreshing ? (
@@ -162,16 +225,43 @@ export default function EstacionsScreen() {
                 : 'Encara no hi ha estacions registrades.'}
             </Text>
           }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => router.push({ pathname: '/estacio/[id]', params: { id: item._id } })}
-              style={({ pressed }) => pressed && { opacity: 0.7 }}
-              accessibilityRole="button"
-              accessibilityLabel={`Veure ${item.name}`}
-            >
-              <ResortCard resort={item} />
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const selected = compareIds.includes(item._id);
+            return (
+              <Pressable
+                onPress={() =>
+                  compareMode
+                    ? toggleCompareSelection(item._id)
+                    : router.push({ pathname: '/estacio/[id]', params: { id: item._id } })
+                }
+                style={({ pressed }) => pressed && { opacity: 0.7 }}
+                accessibilityRole="button"
+                accessibilityLabel={compareMode ? `Selecciona ${item.name} per comparar` : `Veure ${item.name}`}
+                accessibilityState={compareMode ? { selected } : undefined}
+              >
+                <View
+                  style={[
+                    compareMode ? styles.selectableResort : undefined,
+                    selected ? styles.selectedResort : undefined,
+                  ]}
+                >
+                  {compareMode && (
+                    <View style={styles.selectionHint}>
+                      <Ionicons
+                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={selected ? colors.primary : colors.textMuted}
+                      />
+                      <Text style={styles.selectionHintText}>
+                        {selected ? 'Seleccionada' : 'Toca per seleccionar'}
+                      </Text>
+                    </View>
+                  )}
+                  <ResortCard resort={item} />
+                </View>
+              </Pressable>
+            );
+          }}
         />
       )}
     </View>
@@ -195,6 +285,52 @@ const makeStyles = (colors: Palette) =>
     },
     searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: colors.text },
     chips: { flexDirection: 'row', gap: 6, paddingHorizontal: 16 },
+    compareToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      marginHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    compareToggleText: { color: colors.primary, fontWeight: '700', fontSize: 14 },
+    compareControls: {
+      marginHorizontal: 16,
+      padding: 12,
+      gap: 8,
+      borderRadius: 12,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    compareInstruction: { color: colors.text, fontSize: 14, fontWeight: '600' },
+    selectionError: { color: colors.danger, fontSize: 12 },
+    compareActions: { flexDirection: 'row', gap: 8 },
+    compareAction: {
+      flex: 1,
+      alignItems: 'center',
+      paddingVertical: 9,
+      borderRadius: 8,
+      backgroundColor: colors.primary,
+    },
+    compareActionDisabled: { opacity: 0.45 },
+    compareActionText: { color: colors.onPrimary, fontWeight: '700' },
+    compareCancel: {
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 9,
+      borderRadius: 8,
+      backgroundColor: colors.chip,
+    },
+    compareCancelText: { color: colors.text, fontWeight: '600' },
+    selectableResort: { borderWidth: 2, borderColor: 'transparent', borderRadius: 18, padding: 2 },
+    selectedResort: { borderColor: colors.primary },
+    selectionHint: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 4 },
+    selectionHintText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
     chip: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -50,6 +50,8 @@ explica**. Els temps són orientatius (≈ 12 min en total).
 1. Pestanya **Estacions**: escriure "Grandvalira" → surt al moment.
 2. Filtre **Vermella** i **+50 km** → la llista es redueix.
 3. Tocar una estació → **detall** amb pistes per color, cotes i serveis.
+4. Tornar a la llista, prémer **Comparar estacions**, seleccionar-ne dues i comparar superfície,
+   altitud, pistes per color, neu, visibilitat i serveis.
 
 **MongoDB al darrere:** índex de **text** (`$text`, ordenat per `textScore`), filtres combinats i
 `$facet` per tenir el total i la pàgina en una sola consulta (*Aggregation Framework*).

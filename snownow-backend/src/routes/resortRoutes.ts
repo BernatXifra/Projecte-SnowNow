@@ -220,6 +220,7 @@ router.get('/search', async (req: Request, res: Response) => {
       pages: Math.ceil(total / pageSize),
       data: resorts.map((resort) => ({
         ...resort,
+        services: resort.services ?? [],
         slopes: slopeCounts[String(resort._id)] ?? { ...defaultSlopeCounts },
       })),
     });
@@ -227,6 +228,60 @@ router.get('/search', async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Error cercant estacions.',
+    });
+  }
+});
+
+router.get('/compare', async (req: Request, res: Response) => {
+  const rawIds = req.query.ids;
+  if (typeof rawIds !== 'string') {
+    return res.status(400).json({
+      success: false,
+      error: 'Cal indicar exactament dos identificadors d’estació.',
+    });
+  }
+
+  const ids = rawIds.split(',').map((id) => id.trim().toLowerCase());
+  if (ids.length !== 2 || ids.some((id) => !isValidObjectId(id)) || ids[0] === ids[1]) {
+    return res.status(400).json({
+      success: false,
+      error: 'Cal indicar dos identificadors vàlids i diferents.',
+    });
+  }
+
+  try {
+    const resorts = await Resort.find({ _id: { $in: ids } })
+      .select('name country region description skiAreaKm altitudeMeters services snowType visibility')
+      .lean();
+    const resortById = new Map(resorts.map((resort) => [resort._id.toString(), resort]));
+    const orderedResorts = ids.map((id) => resortById.get(id));
+
+    if (orderedResorts.some((resort) => !resort)) {
+      return res.status(404).json({
+        success: false,
+        error: 'No s’han trobat les dues estacions indicades.',
+      });
+    }
+
+    const foundResorts = orderedResorts.filter((resort) => resort !== undefined);
+    const slopeCounts = await getSlopeCounts(foundResorts.map((resort) => resort._id.toString()));
+
+    res.json({
+      success: true,
+      data: foundResorts.map((resort) => {
+        const id = resort._id.toString();
+        return {
+          ...resort,
+          _id: id,
+          services: resort.services ?? [],
+          slopes: slopeCounts[id],
+        };
+      }),
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Error comparant estacions.',
     });
   }
 });
@@ -251,6 +306,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       data: {
         ...resort,
         _id: id,
+        services: resort.services ?? [],
         slopes: slopeCounts[id],
       },
     });

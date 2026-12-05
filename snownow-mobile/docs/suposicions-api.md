@@ -16,7 +16,7 @@ Només el **mòdul 2 (Estacions)**:
 2. Tipus de neu (`snowType`) i visibilitat (`visibility`) → punts 2 i 3 ✅.
 3. `GET /api/resorts/:id` → punt 5 ✅.
 4. Cerca amb paraules a mitges ("Grand" → Grandvalira) → punt 7b ✅.
-5. Comparador d'estacions → "Pendent de confirmar".
+5. Comparador de dues estacions → punt 8 ✅.
 
 La resta (login, lloguer, rànquing i pistes en temps real) ja està feta.
 
@@ -127,7 +127,19 @@ de paraula sencera.
 ### Pendent de confirmar
 
 - **`skiAreaKm`**: l'app el mostra com a quilòmetres de pistes ("71 km").
-- **Comparador**: l'equip el farà al backend. Quan sapigueu la ruta, passeu-la i l'app la farà servir.
+
+### 8. Comparador de dues estacions ✅
+
+Des de la llista d'estacions, selecciona'n exactament dues i prem **Comparar**.
+
+```
+GET /api/resorts/compare?ids=<id1>,<id2>
+```
+
+La resposta retorna `{ "success": true, "data": [<estació1>, <estació2>] }`, preservant l'ordre
+dels identificadors. Cada estació inclou els camps de cerca, inclosos els recomptes `slopes`.
+La pantalla compara ubicació, superfície, cotes, pistes per color, tipus de neu, visibilitat i
+serveis. Calen dos ObjectId vàlids i diferents; si no existeixen totes dues estacions, respon 404.
 
 ---
 

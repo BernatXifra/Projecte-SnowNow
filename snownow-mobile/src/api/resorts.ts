@@ -35,3 +35,7 @@ export function searchResorts(params: ResortSearchParams = {}) {
 export function getResort(id: string) {
   return apiGet<Resort>(`/api/resorts/${encodeURIComponent(id)}`);
 }
+
+export function compareResorts(ids: string[]) {
+  return apiGet<Resort[]>(`/api/resorts/compare${toQuery({ ids: ids.join(',') })}`);
+}
