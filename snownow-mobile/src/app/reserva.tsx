@@ -14,7 +14,7 @@ import {
 import { categoryLabels, categoryOrder, itemDetail, itemTitle, measurementInfo } from '../components/rentalLabels';
 import { useAuth } from '../context/AuthContext';
 import { Palette, useTheme } from '../theme';
-import { addDays, dayFromToday, formatDay } from '../utils/dates';
+import { addDays, dayFromToday, formatDay, formatRentalReturnDay } from '../utils/dates';
 
 // Es pot recollir el material qualsevol dels propers 7 dies
 const START_DAYS = 7;
@@ -69,7 +69,7 @@ export default function ReservaScreen() {
   const measurement = Number(measurementText.replace(',', '.'));
   const validMeasurement = measurementText.trim() !== '' && Number.isFinite(measurement) && measurement > 0;
   const startDate = dayFromToday(startOffset);
-  const endDate = addDays(startDate, days); // dia de retorn
+  const endDate = addDays(startDate, days); // Primer dia que queda fora de la reserva.
 
   const noStock = available !== null && available.length === 0;
   const fits = available?.some((i) => measurement >= i.fit.min && measurement <= i.fit.max) ?? true;
@@ -120,7 +120,7 @@ export default function ReservaScreen() {
           {detail ? ` · ${detail}` : ''}
         </Text>
         <Text style={styles.doneText}>
-          Recollida {formatDay(result.reservation.startDate)} · retorn {formatDay(result.reservation.endDate)}
+          Recollida {formatDay(result.reservation.startDate)} · retorn {formatRentalReturnDay(result.reservation.endDate)}
         </Text>
         <Pressable style={styles.cta} onPress={() => router.back()} accessibilityRole="button">
           <Text style={styles.ctaText}>Fet</Text>
@@ -229,7 +229,7 @@ export default function ReservaScreen() {
           </Pressable>
         </View>
         <Text style={styles.hint}>
-          Recollida {formatDay(startDate)} · retorn {formatDay(endDate)}
+          Recollida {formatDay(startDate)} · retorn {formatRentalReturnDay(endDate)}
         </Text>
       </View>
 

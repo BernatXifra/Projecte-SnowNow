@@ -176,7 +176,26 @@ router.get('/reservations/:skierId', async (req, res) => {
     { $sort: { 'reservations.createdAt': -1, 'reservations._id': 1 } },
     { $skip: offset },
     { $limit: pageSize },
-    { $project: { _id: 0, itemId: '$_id', ...catalogueFields, reservation: '$reservations' } },
+    {
+      $set: { resortObjectId: { $convert: { input: '$resortId', to: 'objectId', onError: null, onNull: null } } },
+    },
+    {
+      $lookup: {
+        from: Resort.collection.name,
+        localField: 'resortObjectId',
+        foreignField: '_id',
+        as: 'resort',
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        itemId: '$_id',
+        ...catalogueFields,
+        resortName: { $arrayElemAt: ['$resort.name', 0] },
+        reservation: '$reservations',
+      },
+    },
   ]);
 
   res.json({ success: true, page: pageNumber, limit: pageSize, count: reservations.length, data: reservations });
