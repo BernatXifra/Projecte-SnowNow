@@ -1,9 +1,10 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -26,7 +27,7 @@ import { RentalItemCard } from '../../components/RentalItemCard';
 import { categoryLabels, categoryOrder, itemTitle } from '../../components/rentalLabels';
 import { useAuth } from '../../context/AuthContext';
 import { Palette, useTheme } from '../../theme';
-import { formatDay } from '../../utils/dates';
+import { dayFromToday, formatDay, formatRentalReturnDay } from '../../utils/dates';
 
 export default function LloguerScreen() {
   const { colors } = useTheme();
@@ -44,8 +45,16 @@ export default function LloguerScreen() {
 
   const [reservations, setReservations] = useState<ReservationResult[]>([]);
   const [reservationsNote, setReservationsNote] = useState<string | null>(null);
+  const [reservationToCancel, setReservationToCancel] = useState<ReservationResult | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const cancelledIds = useRef(new Set<string>());
 
   const resort = resorts.find((r) => r._id === resortId);
+  const today = dayFromToday(0);
+  // endDate és exclusiva: si coincideix amb avui, l'últim dia d'ús va ser ahir.
+  const activeReservations = reservations.filter((r) => r.reservation.endDate.slice(0, 10) > today);
+  const pastReservations = reservations.filter((r) => r.reservation.endDate.slice(0, 10) <= today);
 
   // Les estacions per triar on es lloga (fa servir la cerca del mòdul 2)
   const loadResorts = useCallback(async () => {
@@ -73,7 +82,7 @@ export default function LloguerScreen() {
     }
     try {
       const all = await getSkierReservations(skier.skierId);
-      setReservations(all.filter((r) => r.reservation.status === 'confirmed'));
+      setReservations(all.filter((r) => r.reservation.status === 'confirmed' && !cancelledIds.current.has(r.reservation._id)));
       setReservationsNote(null);
     } catch (e) {
       setReservationsNote(
@@ -115,22 +124,26 @@ export default function LloguerScreen() {
     setRefreshing(false);
   };
 
-  const confirmCancel = (result: ReservationResult) => {
-    Alert.alert('Anul·lar la reserva?', 'El material quedarà lliure per a altres esquiadors.', [
-      { text: 'No', style: 'cancel' },
-      {
-        text: 'Anul·la',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await cancelReservation(result.reservation._id);
-            await loadReservations();
-          } catch (e) {
-            Alert.alert('No s’ha pogut anul·lar', e instanceof Error ? e.message : String(e));
-          }
-        },
-      },
-    ]);
+  const closeCancellation = () => {
+    if (!cancelling) setReservationToCancel(null);
+  };
+
+  const confirmCancel = async () => {
+    if (!reservationToCancel || cancelling) return;
+    const id = reservationToCancel.reservation._id;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await cancelReservation(id);
+      // Un llistat en curs encara pot portar la reserva amb l'estat anterior.
+      cancelledIds.current.add(id);
+      setReservations((current) => current.filter((r) => r.reservation._id !== id));
+      setReservationToCancel(null);
+    } catch (e) {
+      setCancelError(e instanceof Error ? e.message : 'No s’ha pogut anul·lar la reserva.');
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const openForm = () => {
@@ -151,6 +164,32 @@ export default function LloguerScreen() {
       params: { resortId: resort._id, resortName: resort.name, category },
     });
   };
+
+  const renderReservation = (r: ReservationResult, canCancel: boolean) => (
+    <View key={r.reservation._id} style={styles.reservation}>
+      <View style={styles.reservationInfo}>
+        <Text style={styles.reservationTitle}>{itemTitle(reservationItem(r))}</Text>
+        <Text style={styles.note}>
+          {categoryLabels[r.category]} · {r.resortName ?? resorts.find((station) => station._id === r.resortId)?.name ?? 'Estació no disponible'}
+        </Text>
+        <Text style={styles.note}>
+          {formatDay(r.reservation.startDate)} → {formatRentalReturnDay(r.reservation.endDate)}
+        </Text>
+      </View>
+      {canCancel ? (
+        <Pressable
+          onPress={() => {
+            setCancelError(null);
+            setReservationToCancel(r);
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+        >
+          <Text style={styles.cancel}>Anul·la</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
 
   const header = (
     <View style={styles.header}>
@@ -214,22 +253,21 @@ export default function LloguerScreen() {
           </View>
         ) : reservationsNote ? (
           <Text style={styles.note}>{reservationsNote}</Text>
-        ) : reservations.length === 0 ? (
-          <Text style={styles.note}>No tens cap reserva activa.</Text>
         ) : (
-          reservations.map((r) => (
-            <View key={r.reservation._id} style={styles.reservation}>
-              <View style={styles.reservationInfo}>
-                <Text style={styles.reservationTitle}>{itemTitle(reservationItem(r))}</Text>
-                <Text style={styles.note}>
-                  {formatDay(r.reservation.startDate)} → {formatDay(r.reservation.endDate)}
-                </Text>
-              </View>
-              <Pressable onPress={() => confirmCancel(r)} hitSlop={8} accessibilityRole="button">
-                <Text style={styles.cancel}>Anul·la</Text>
-              </Pressable>
+          <>
+            <View style={styles.reservationGroup}>
+              <Text style={styles.reservationGroupTitle} accessibilityRole="header">Reserves actives</Text>
+              {activeReservations.length > 0
+                ? activeReservations.map((r) => renderReservation(r, true))
+                : <Text style={styles.note}>No tens cap reserva activa.</Text>}
             </View>
-          ))
+            {pastReservations.length > 0 ? (
+              <View style={styles.reservationGroup}>
+                <Text style={styles.reservationGroupTitle} accessibilityRole="header">Reserves passades</Text>
+                {pastReservations.map((r) => renderReservation(r, false))}
+              </View>
+            ) : null}
+          </>
         )}
       </View>
 
@@ -241,6 +279,25 @@ export default function LloguerScreen() {
 
   return (
     <View style={styles.container}>
+      <Modal visible={reservationToCancel !== null} transparent onRequestClose={closeCancellation}>
+        <View style={styles.dialogBackdrop}>
+          <View style={styles.dialog} accessibilityViewIsModal>
+            <Text style={styles.cardTitle}>Anul·lar la reserva?</Text>
+            <Text style={styles.note}>
+              {reservationToCancel ? itemTitle(reservationItem(reservationToCancel)) : ''}
+            </Text>
+            {cancelError ? <Text style={styles.cancel} accessibilityRole="alert">{cancelError}</Text> : null}
+            <View style={styles.dialogActions}>
+              <Pressable onPress={closeCancellation} disabled={cancelling} style={styles.dialogButton} accessibilityRole="button">
+                <Text style={styles.cardTitle}>Torna enrere</Text>
+              </Pressable>
+              <Pressable onPress={confirmCancel} disabled={cancelling} style={styles.dialogButton} accessibilityRole="button">
+                {cancelling ? <ActivityIndicator color={colors.danger} /> : <Text style={styles.cancel}>Confirma l’anul·lació</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       {error && items.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.error}>{error}</Text>
@@ -320,10 +377,16 @@ const makeStyles = (colors: Palette) =>
     sectionTitle: { fontSize: 15, fontWeight: '700', color: colors.text, marginHorizontal: 16 },
     cardTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
     itemRow: { marginHorizontal: 16 },
+    reservationGroup: { gap: 8 },
+    reservationGroupTitle: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
     reservation: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     reservationInfo: { flex: 1 },
     reservationTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
     cancel: { color: colors.danger, fontWeight: '600' },
+    dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0, 0, 0, 0.55)' },
+    dialog: { width: '100%', maxWidth: 400, gap: 12, padding: 16, borderRadius: 16, backgroundColor: colors.card },
+    dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
+    dialogButton: { padding: 8 },
     note: { fontSize: 13, color: colors.textMuted },
     guestBox: { gap: 8 },
     guestLoginBtn: {

@@ -34,7 +34,7 @@ export interface Reservation {
   skierId: string;
   measurement: number;
   startDate: string;
-  endDate: string; // exclusiva: és el dia que es retorna el material
+  endDate: string; // exclusiva: primer dia que queda fora de la reserva
   status: 'confirmed' | 'cancelled';
   createdAt: string;
 }
@@ -44,6 +44,7 @@ export interface Reservation {
 export interface ReservationResult {
   itemId: string;
   resortId: string;
+  resortName?: string;
   category: RentalCategory;
   name: string;
   fit: RentalItem['fit'];
@@ -69,7 +70,7 @@ export interface NewReservation {
   category: RentalCategory;
   measurement: number;
   startDate: string; // AAAA-MM-DD
-  endDate: string; // AAAA-MM-DD
+  endDate: string; // AAAA-MM-DD, exclusiva
 }
 
 export function getInventory(resortId: string, category?: RentalCategory) {
